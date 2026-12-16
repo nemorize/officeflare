@@ -96,10 +96,6 @@ export async function ensureProfileResources(config, flags, wrangler = runWrangl
   if (bucket) await ensureBucket(bucket, flags, wrangler);
 }
 
-export async function ensureWikiResources(config, flags, wrangler = runWrangler) {
-  const bucket = config.r2_buckets?.find((entry) => entry.binding === "WIKI_BUCKET");
-  if (bucket) await ensureBucket(bucket, flags, wrangler);
-}
 export async function ensureAIResources(config, flags, wrangler = runWrangler) {
   const bucket = config.r2_buckets?.find((entry) => entry.binding === "AI_BUCKET");
   if (bucket) await ensureBucket(bucket, flags, wrangler);
@@ -220,8 +216,6 @@ export async function deploy(
   await ensureProfileResources(config, flags, wrangler);
   log("Preparing the drive R2 bucket...");
   await ensureDriveResources(config, flags, wrangler);
-  log("Preparing the wiki R2 bucket...");
-  await ensureWikiResources(config, flags, wrangler);
   log("Preparing the AI payload R2 bucket...");
   await ensureAIResources(config, flags, wrangler);
   await bindDatabase(config, options, database, async (path) => {

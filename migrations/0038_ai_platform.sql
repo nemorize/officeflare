@@ -1,4 +1,4 @@
--- Shared AI platform, metering, agent runs and MCP connections.
+-- Shared AI platform, metering and built-in MCP tools.
 -- Existing prerequisite: users(id). Session IDs are historical locators; session GC remains independent.
 -- Runtime authorization, policy resolution and atomic quota accounting are
 -- enforced by the service layer. CHECK constraints do not replace them.
@@ -56,15 +56,13 @@ CREATE TABLE ai_quota_rules (
   metric TEXT NOT NULL CHECK (
     metric IN
       (
-        'chat_runs',
         'invocations',
         'input_tokens',
         'output_tokens',
         'total_tokens',
         'cost_micro_usd',
         'tool_calls',
-        'concurrent_invocations',
-        'concurrent_runs'
+        'concurrent_invocations'
       )
   ),
   window_kind TEXT NOT NULL CHECK (
@@ -78,8 +76,8 @@ CREATE TABLE ai_quota_rules (
   limit_value INTEGER CHECK (limit_value BETWEEN 0 AND 9007199254740991),
   UNIQUE (plan_id, metric, window_kind, scope_key),
   CHECK (
-    (metric IN ('concurrent_invocations', 'concurrent_runs') AND window_kind = 'concurrent')
-    OR (metric NOT IN ('concurrent_invocations', 'concurrent_runs') AND window_kind <> 'concurrent')
+    (metric = 'concurrent_invocations' AND window_kind = 'concurrent')
+    OR (metric <> 'concurrent_invocations' AND window_kind <> 'concurrent')
   )
 )
 STRICT;
@@ -90,15 +88,13 @@ CREATE TABLE ai_quota_overrides (
   metric TEXT NOT NULL CHECK (
     metric IN
       (
-        'chat_runs',
         'invocations',
         'input_tokens',
         'output_tokens',
         'total_tokens',
         'cost_micro_usd',
         'tool_calls',
-        'concurrent_invocations',
-        'concurrent_runs'
+        'concurrent_invocations'
       )
   ),
   window_kind TEXT NOT NULL CHECK (
@@ -115,8 +111,8 @@ CREATE TABLE ai_quota_overrides (
   updated_by TEXT REFERENCES users (id),
   UNIQUE (subject_id, metric, window_kind, scope_key),
   CHECK (
-    (metric IN ('concurrent_invocations', 'concurrent_runs') AND window_kind = 'concurrent')
-    OR (metric NOT IN ('concurrent_invocations', 'concurrent_runs') AND window_kind <> 'concurrent')
+    (metric = 'concurrent_invocations' AND window_kind = 'concurrent')
+    OR (metric <> 'concurrent_invocations' AND window_kind <> 'concurrent')
   )
 )
 STRICT;
@@ -224,11 +220,9 @@ ON ai_provider_accounts (provider_id, quota_group_key, status);
 
 CREATE TABLE ai_oauth_flows (
   id TEXT PRIMARY KEY,
-  target_kind TEXT NOT NULL CHECK (target_kind IN ('provider_account', 'mcp_connection')),
+  target_kind TEXT NOT NULL CHECK (target_kind = 'provider_account'),
   provider_id TEXT REFERENCES ai_providers (id),
   account_id TEXT,
-  mcp_server_id TEXT REFERENCES ai_mcp_servers (id),
-  mcp_connection_id TEXT,
   user_id TEXT NOT NULL REFERENCES users (id),
   session_id TEXT NOT NULL,
   state_hash TEXT NOT NULL UNIQUE,
@@ -245,22 +239,7 @@ CREATE TABLE ai_oauth_flows (
   consumed_at INTEGER,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   FOREIGN KEY (provider_id, account_id) REFERENCES ai_provider_accounts (provider_id, id),
-  FOREIGN KEY (mcp_server_id, mcp_connection_id) REFERENCES ai_mcp_connections (server_id, id),
-  FOREIGN KEY (mcp_connection_id, user_id) REFERENCES ai_mcp_connections (id, owner_user_id),
-  CHECK (
-    (
-      target_kind = 'provider_account'
-      AND provider_id IS NOT NULL
-      AND mcp_server_id IS NULL
-      AND mcp_connection_id IS NULL
-    )
-    OR (
-      target_kind = 'mcp_connection'
-      AND mcp_server_id IS NOT NULL
-      AND provider_id IS NULL
-      AND account_id IS NULL
-    )
-  )
+  CHECK (provider_id IS NOT NULL)
 )
 STRICT;
 CREATE INDEX ai_oauth_flows_expiry ON ai_oauth_flows (status, expires_at);
@@ -602,15 +581,13 @@ CREATE TABLE ai_quota_buckets (
   metric TEXT NOT NULL CHECK (
     metric IN
       (
-        'chat_runs',
         'invocations',
         'input_tokens',
         'output_tokens',
         'total_tokens',
         'cost_micro_usd',
         'tool_calls',
-        'concurrent_invocations',
-        'concurrent_runs'
+        'concurrent_invocations'
       )
   ),
   window_kind TEXT NOT NULL CHECK (
@@ -631,12 +608,8 @@ CREATE TABLE ai_quota_buckets (
   CHECK (window_end > window_start),
   CHECK (used_amount <= 9007199254740991 - reserved_amount),
   CHECK (
-    (
-      metric IN ('concurrent_invocations', 'concurrent_runs')
-      AND window_kind = 'concurrent'
-      AND used_amount = 0
-    )
-    OR (metric NOT IN ('concurrent_invocations', 'concurrent_runs') AND window_kind <> 'concurrent')
+    (metric = 'concurrent_invocations' AND window_kind = 'concurrent' AND used_amount = 0)
+    OR (metric <> 'concurrent_invocations' AND window_kind <> 'concurrent')
   )
 )
 STRICT;
@@ -644,7 +617,7 @@ STRICT;
 CREATE TABLE ai_quota_reservations (
   id TEXT PRIMARY KEY,
   operation_key TEXT NOT NULL UNIQUE,
-  operation_kind TEXT NOT NULL CHECK (operation_kind IN ('run', 'invocation', 'attempt', 'tool')),
+  operation_kind TEXT NOT NULL CHECK (operation_kind IN ('invocation', 'attempt', 'tool')),
   operation_id TEXT NOT NULL,
   invocation_id TEXT REFERENCES ai_invocations (id),
   attempt_id TEXT,
@@ -817,260 +790,12 @@ CREATE TABLE ai_mcp_tools (
 )
 STRICT;
 
-CREATE TABLE ai_mcp_connections (
-  id TEXT PRIMARY KEY,
-  server_id TEXT NOT NULL REFERENCES ai_mcp_servers (id),
-  owner_user_id TEXT NOT NULL REFERENCES users (id),
-  name TEXT NOT NULL,
-  config_json TEXT NOT NULL DEFAULT '{}' CHECK (
-    json_valid(config_json)
-    AND json_type(config_json) = 'object'
-  ),
-  secret_envelope_json TEXT CHECK (
-    secret_envelope_json IS NULL
-    OR (json_valid(secret_envelope_json) AND json_type(secret_envelope_json) = 'object')
-  ),
-  granted_scopes_json TEXT NOT NULL DEFAULT '[]' CHECK (
-    json_valid(granted_scopes_json)
-    AND json_type(granted_scopes_json) = 'array'
-  ),
-  credential_version INTEGER NOT NULL DEFAULT 1 CHECK (credential_version > 0),
-  credential_expires_at INTEGER,
-  status TEXT NOT NULL DEFAULT 'disabled' CHECK (
-    status IN ('connected', 'disabled', 'reauth_required', 'error')
-  ),
-  version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
-  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  UNIQUE (id, owner_user_id),
-  UNIQUE (server_id, id)
-)
-STRICT;
-CREATE INDEX ai_mcp_connections_owner ON ai_mcp_connections (owner_user_id, status, id);
-
-CREATE TABLE ai_rooms (
-  id TEXT PRIMARY KEY,
-  owner_user_id TEXT NOT NULL REFERENCES users (id),
-  title TEXT NOT NULL,
-  profile_id TEXT NOT NULL REFERENCES ai_profiles (id),
-  instructions_payload_id TEXT REFERENCES ai_payloads (id),
-  next_message_seq INTEGER NOT NULL DEFAULT 1 CHECK (next_message_seq > 0),
-  version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
-  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  deleted_at INTEGER,
-  UNIQUE (id, owner_user_id)
-)
-STRICT;
-CREATE INDEX ai_rooms_owner ON ai_rooms (owner_user_id, updated_at DESC, id)
-WHERE deleted_at IS NULL;
-
-CREATE TABLE ai_room_mcp_bindings (
-  room_id TEXT NOT NULL,
-  connection_id TEXT NOT NULL,
-  owner_user_id TEXT NOT NULL,
-  allowed_tools_json TEXT NOT NULL DEFAULT '[]' CHECK (
-    json_valid(allowed_tools_json)
-    AND json_type(allowed_tools_json) = 'array'
-  ),
-  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
-  version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
-  PRIMARY KEY (room_id, connection_id),
-  FOREIGN KEY (room_id, owner_user_id) REFERENCES ai_rooms (id, owner_user_id),
-  FOREIGN KEY (connection_id, owner_user_id) REFERENCES ai_mcp_connections (id, owner_user_id)
-)
-STRICT;
-
--- Circular message/run references are intentional. Insert the user message
--- with run_id NULL, then create the run. Assistant messages reference that run.
-CREATE TABLE ai_room_messages (
-  id TEXT PRIMARY KEY,
-  room_id TEXT NOT NULL REFERENCES ai_rooms (id),
-  seq INTEGER NOT NULL CHECK (seq > 0),
-  role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'tool')),
-  author_user_id TEXT REFERENCES users (id),
-  client_message_id TEXT,
-  run_id TEXT,
-  payload_id TEXT REFERENCES ai_payloads (id),
-  status TEXT NOT NULL CHECK (status IN ('streaming', 'completed', 'interrupted', 'deleted')),
-  version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
-  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  UNIQUE (room_id, id),
-  UNIQUE (room_id, seq),
-  UNIQUE (room_id, author_user_id, client_message_id),
-  FOREIGN KEY (room_id, author_user_id) REFERENCES ai_rooms (id, owner_user_id),
-  FOREIGN KEY (room_id, run_id) REFERENCES ai_runs (room_id, id),
-  CHECK (role <> 'user' OR (author_user_id IS NOT NULL AND client_message_id IS NOT NULL))
-)
-STRICT;
-
-CREATE TABLE ai_runs (
-  id TEXT PRIMARY KEY,
-  room_id TEXT NOT NULL,
-  actor_user_id TEXT NOT NULL REFERENCES users (id),
-  session_id TEXT NOT NULL,
-  actor_auth_version INTEGER NOT NULL CHECK (actor_auth_version > 0),
-  trigger_message_id TEXT NOT NULL,
-  profile_id TEXT NOT NULL REFERENCES ai_profiles (id),
-  idempotency_key TEXT NOT NULL,
-  request_hash TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'queued' CHECK (
-    status IN
-      (
-        'queued',
-        'running',
-        'waiting_approval',
-        'reconciling',
-        'cancel_requested',
-        'succeeded',
-        'failed',
-        'cancelled'
-      )
-  ),
-  config_snapshot_json TEXT NOT NULL CHECK (
-    json_valid(config_snapshot_json)
-    AND json_type(config_snapshot_json) = 'object'
-  ),
-  checkpoint_json TEXT NOT NULL DEFAULT '{}' CHECK (
-    json_valid(checkpoint_json)
-    AND json_type(checkpoint_json) = 'object'
-  ),
-  execution_token TEXT,
-  next_event_seq INTEGER NOT NULL DEFAULT 1 CHECK (next_event_seq > 0),
-  deadline_at INTEGER NOT NULL,
-  error_code TEXT,
-  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  finished_at INTEGER,
-  UNIQUE (room_id, id),
-  UNIQUE (id, room_id, actor_user_id),
-  UNIQUE (actor_user_id, idempotency_key),
-  FOREIGN KEY (room_id, actor_user_id) REFERENCES ai_rooms (id, owner_user_id),
-  FOREIGN KEY (room_id, trigger_message_id) REFERENCES ai_room_messages (room_id, id)
-)
-STRICT;
-CREATE UNIQUE INDEX ai_runs_one_active_room ON ai_runs (room_id)
-WHERE status IN ('queued', 'running', 'waiting_approval', 'reconciling', 'cancel_requested');
-CREATE INDEX ai_runs_recovery ON ai_runs (status, deadline_at, id);
-
-CREATE TABLE ai_run_steps (
-  id TEXT PRIMARY KEY,
-  run_id TEXT NOT NULL REFERENCES ai_runs (id),
-  ordinal INTEGER NOT NULL CHECK (ordinal > 0),
-  kind TEXT NOT NULL CHECK (kind IN ('inference', 'tools', 'compaction')),
-  invocation_id TEXT UNIQUE REFERENCES ai_invocations (id),
-  status TEXT NOT NULL CHECK (
-    status IN
-      ('pending', 'running', 'waiting_approval', 'succeeded', 'failed', 'cancelled', 'unknown')
-  ),
-  execution_token TEXT,
-  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  finished_at INTEGER,
-  UNIQUE (run_id, ordinal),
-  UNIQUE (run_id, id),
-  CHECK (kind NOT IN ('inference', 'compaction') OR invocation_id IS NOT NULL)
-)
-STRICT;
-
-CREATE TABLE ai_tool_calls (
-  id TEXT PRIMARY KEY,
-  run_id TEXT NOT NULL,
-  step_id TEXT NOT NULL,
-  room_id TEXT NOT NULL,
-  actor_user_id TEXT NOT NULL,
-  server_id TEXT NOT NULL,
-  connection_id TEXT NOT NULL,
-  tool_id TEXT NOT NULL,
-  provider_call_id TEXT NOT NULL,
-  operation_key TEXT NOT NULL UNIQUE,
-  args_payload_id TEXT NOT NULL REFERENCES ai_payloads (id),
-  args_hash TEXT NOT NULL,
-  intent_snapshot_json TEXT NOT NULL CHECK (
-    json_valid(intent_snapshot_json)
-    AND json_type(intent_snapshot_json) = 'object'
-  ),
-  result_payload_id TEXT REFERENCES ai_payloads (id),
-  status TEXT NOT NULL CHECK (
-    status IN
-      (
-        'planned',
-        'waiting_approval',
-        'approved',
-        'executing',
-        'succeeded',
-        'failed',
-        'unknown',
-        'denied',
-        'cancelled'
-      )
-  ),
-  execution_token TEXT,
-  error_code TEXT,
-  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  finished_at INTEGER,
-  UNIQUE (id, actor_user_id),
-  UNIQUE (step_id, provider_call_id),
-  FOREIGN KEY (run_id, step_id) REFERENCES ai_run_steps (run_id, id),
-  FOREIGN KEY (run_id, room_id, actor_user_id) REFERENCES ai_runs (id, room_id, actor_user_id),
-  FOREIGN KEY (room_id, connection_id) REFERENCES ai_room_mcp_bindings (room_id, connection_id),
-  FOREIGN KEY (connection_id, actor_user_id) REFERENCES ai_mcp_connections (id, owner_user_id),
-  FOREIGN KEY (server_id, connection_id) REFERENCES ai_mcp_connections (server_id, id),
-  FOREIGN KEY (server_id, tool_id) REFERENCES ai_mcp_tools (server_id, id)
-)
-STRICT;
-CREATE INDEX ai_tool_calls_run ON ai_tool_calls (run_id, created_at, id);
-CREATE INDEX ai_tool_calls_reconcile ON ai_tool_calls (status, created_at, id)
-WHERE status = 'unknown';
-
-CREATE TABLE ai_tool_approvals (
-  id TEXT PRIMARY KEY,
-  tool_call_id TEXT NOT NULL UNIQUE,
-  required_user_id TEXT NOT NULL REFERENCES users (id),
-  intent_hash TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (
-    status IN ('pending', 'approved', 'denied', 'expired', 'revoked')
-  ),
-  expires_at INTEGER NOT NULL,
-  decision_user_id TEXT REFERENCES users (id),
-  decision_session_id TEXT,
-  decided_at INTEGER,
-  consumed_at INTEGER,
-  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  FOREIGN KEY (tool_call_id, required_user_id) REFERENCES ai_tool_calls (id, actor_user_id),
-  CHECK (
-    status NOT IN ('approved', 'denied')
-    OR (decision_user_id IS NOT NULL AND decision_session_id IS NOT NULL AND decided_at IS NOT NULL)
-  ),
-  CHECK (decision_user_id IS NULL OR decision_user_id = required_user_id),
-  CHECK (consumed_at IS NULL OR status = 'approved')
-)
-STRICT;
-CREATE INDEX ai_tool_approvals_pending ON ai_tool_approvals (required_user_id, status, expires_at);
-
-CREATE TABLE ai_run_events (
-  run_id TEXT NOT NULL REFERENCES ai_runs (id),
-  seq INTEGER NOT NULL CHECK (seq > 0),
-  kind TEXT NOT NULL,
-  payload_json TEXT NOT NULL DEFAULT '{}' CHECK (
-    json_valid(payload_json)
-    AND json_type(payload_json) = 'object'
-  ),
-  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  PRIMARY KEY (run_id, seq)
-)
-STRICT;
-
 ALTER TABLE ai_invocations
 ADD COLUMN admission_reservation_id TEXT REFERENCES ai_quota_reservations (id);
 ALTER TABLE ai_invocations ADD COLUMN lease_expires_at INTEGER;
 ALTER TABLE ai_inference_attempts
 ADD COLUMN reservation_id TEXT REFERENCES ai_quota_reservations (id);
 ALTER TABLE ai_inference_attempts ADD COLUMN output_payload_id TEXT REFERENCES ai_payloads (id);
-ALTER TABLE ai_runs ADD COLUMN admission_reservation_id TEXT REFERENCES ai_quota_reservations (id);
-ALTER TABLE ai_runs ADD COLUMN slot_reservation_id TEXT REFERENCES ai_quota_reservations (id);
-ALTER TABLE ai_runs ADD COLUMN lease_expires_at INTEGER;
-ALTER TABLE ai_tool_calls ADD COLUMN reservation_id TEXT REFERENCES ai_quota_reservations (id);
 CREATE INDEX ai_invocations_lease ON ai_invocations (status, lease_expires_at);
 INSERT INTO ai_quota_plans (id, key, name)
 VALUES
@@ -1080,9 +805,6 @@ VALUES
 INSERT INTO ai_subjects (id, key, kind, plan_id)
 VALUES
   ('system-ai-workspace', 'workspace', 'workspace', 'system-ai-workspace');
-INSERT INTO ai_subjects (id, key, kind, service_key, plan_id)
-VALUES
-  ('system-ai-chat', 'service:hub.chat', 'service', 'hub.chat', 'system-ai-service');
 INSERT INTO ai_subjects (id, key, kind, service_key, plan_id)
 VALUES ('system-ai-mcp', 'service:mcp.tools', 'service', 'mcp.tools', 'system-ai-service');
 INSERT INTO ai_consumers
@@ -1096,7 +818,6 @@ VALUES
   ('system-ai-user-month-cost', 'system-ai-user', 'cost_micro_usd', 'month', 10000000),
   ('system-ai-user-day-calls', 'system-ai-user', 'invocations', 'day', 100),
   ('system-ai-user-concurrent', 'system-ai-user', 'concurrent_invocations', 'concurrent', 2),
-  ('system-ai-user-runs', 'system-ai-user', 'concurrent_runs', 'concurrent', 1),
   ('system-ai-workspace-month', 'system-ai-workspace', 'cost_micro_usd', 'month', 100000000),
   (
     'system-ai-workspace-concurrent',
@@ -1105,40 +826,12 @@ VALUES
     'concurrent',
     10
   );
-INSERT INTO ai_consumers
-  (
-    key,
-    name,
-    principal_kind,
-    billing_policy,
-    budget_subject_id,
-    tools_allowed,
-    enabled,
-    limits_json
-  )
-VALUES
-  (
-    'hub.chat',
-    'AI hub',
-    'user',
-    'actor',
-    'system-ai-chat',
-    1,
-    1,
-    '{"schema_version":1,"max_input_tokens":16384,"max_output_tokens":2048,"max_attempts":3,"timeout_seconds":120,"max_steps":12,"max_tool_calls":24,"run_timeout_seconds":1800}'
-  );
 INSERT INTO ai_mcp_servers (id, key, name, transport, builtin_key, enabled)
 VALUES
   ('system-mcp-mail', 'mail', 'Mail', 'builtin', 'mail', 1),
   ('system-mcp-contacts', 'contacts', 'Contacts', 'builtin', 'contacts', 1),
   ('system-mcp-drive', 'drive', 'Drive', 'builtin', 'drive', 1),
   ('system-mcp-calendar', 'calendar', 'Calendar', 'builtin', 'calendar', 1);
-INSERT OR IGNORE INTO role_permissions (role_id, permission_key)
-VALUES ('system-administrator', 'ai.access');
-INSERT OR IGNORE INTO role_permissions (role_id, permission_key)
-VALUES ('system-administrator', 'ai.runs.create');
-INSERT OR IGNORE INTO role_permissions (role_id, permission_key)
-VALUES ('system-administrator', 'ai.connections.manage');
 INSERT OR IGNORE INTO role_permissions (role_id, permission_key)
 VALUES ('system-administrator', 'admin.ai.settings.read');
 INSERT OR IGNORE INTO role_permissions (role_id, permission_key)
@@ -1155,20 +848,6 @@ INSERT OR IGNORE INTO role_permissions (role_id, permission_key)
 VALUES ('system-administrator', 'admin.ai.usage.read');
 INSERT OR IGNORE INTO role_permissions (role_id, permission_key)
 VALUES ('system-administrator', 'admin.ai.audit.read');
-INSERT INTO roles (id, key, label, description)
-SELECT
-  'system-ai-user',
-  CASE
-    WHEN EXISTS (SELECT 1 FROM roles WHERE key = 'ai-user') THEN
-      'officeflare-ai-user-' || lower(hex(randomblob(4)))
-    ELSE 'ai-user'
-  END,
-  'AI user',
-  'Use the AI hub with personal tools and workspace usage limits.';
-INSERT INTO role_permissions (role_id, permission_key) VALUES ('system-ai-user', 'ai.access');
-INSERT INTO role_permissions (role_id, permission_key) VALUES ('system-ai-user', 'ai.runs.create');
-INSERT INTO role_permissions (role_id, permission_key)
-VALUES ('system-ai-user', 'ai.connections.manage');
 CREATE TRIGGER ai_quota_plans_epoch_insert
 AFTER INSERT ON ai_quota_plans
 BEGIN
@@ -1421,36 +1100,6 @@ BEGIN
 END;
 CREATE TRIGGER ai_mcp_tools_epoch_delete
 AFTER DELETE ON ai_mcp_tools
-BEGIN
-  UPDATE ai_settings SET policy_epoch = policy_epoch + 1 WHERE id = 1;
-END;
-CREATE TRIGGER ai_mcp_connections_epoch_insert
-AFTER INSERT ON ai_mcp_connections
-BEGIN
-  UPDATE ai_settings SET policy_epoch = policy_epoch + 1 WHERE id = 1;
-END;
-CREATE TRIGGER ai_mcp_connections_epoch_update
-AFTER UPDATE OF version ON ai_mcp_connections
-BEGIN
-  UPDATE ai_settings SET policy_epoch = policy_epoch + 1 WHERE id = 1;
-END;
-CREATE TRIGGER ai_mcp_connections_epoch_delete
-AFTER DELETE ON ai_mcp_connections
-BEGIN
-  UPDATE ai_settings SET policy_epoch = policy_epoch + 1 WHERE id = 1;
-END;
-CREATE TRIGGER ai_room_mcp_bindings_epoch_insert
-AFTER INSERT ON ai_room_mcp_bindings
-BEGIN
-  UPDATE ai_settings SET policy_epoch = policy_epoch + 1 WHERE id = 1;
-END;
-CREATE TRIGGER ai_room_mcp_bindings_epoch_update
-AFTER UPDATE OF version ON ai_room_mcp_bindings
-BEGIN
-  UPDATE ai_settings SET policy_epoch = policy_epoch + 1 WHERE id = 1;
-END;
-CREATE TRIGGER ai_room_mcp_bindings_epoch_delete
-AFTER DELETE ON ai_room_mcp_bindings
 BEGIN
   UPDATE ai_settings SET policy_epoch = policy_epoch + 1 WHERE id = 1;
 END;

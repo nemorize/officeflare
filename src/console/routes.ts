@@ -30,11 +30,7 @@ routes.get("/:service/settings", async (c) => {
   const service = c.req.param("service");
   if (!validSettingsService(service)) return missing();
   const permission =
-    service === "general"
-      ? "admin.workspace.settings.read"
-      : service === "contacts"
-        ? "admin.contacts.settings.read"
-        : "admin.wiki.settings.read";
+    service === "general" ? "admin.workspace.settings.read" : "admin.contacts.settings.read";
   if (!(await can(c, permission))) denied();
   return c.json({ settings: await serviceSettings(c.env, service) });
 });
@@ -42,11 +38,7 @@ routes.patch("/:service/settings", async (c) => {
   const service = c.req.param("service");
   if (!validSettingsService(service)) return missing();
   const permission =
-    service === "general"
-      ? "admin.workspace.settings.manage"
-      : service === "contacts"
-        ? "admin.contacts.settings.manage"
-        : "admin.wiki.settings.manage";
+    service === "general" ? "admin.workspace.settings.manage" : "admin.contacts.settings.manage";
   if (!(await can(c, permission))) denied();
   const data = await body(c, ["version", ...Object.keys(serviceDefaults[service])]);
   if (!Number.isSafeInteger(data.version) || Number(data.version) < 1) invalid();
@@ -124,22 +116,6 @@ const catalogs: Record<string, { permission: Permission; query: string }> = {
     permission: "admin.contacts.audit.read",
     query: configurationAudit("contacts"),
   },
-  "wiki/spaces": {
-    permission: "admin.wiki.content.read",
-    query: `SELECT s.id,s.name,COALESCE(u.display_name,u.email_address) owner,CASE WHEN s.archived_at IS NULL THEN 'active' ELSE 'archived' END status,(SELECT COUNT(*) FROM wiki_pages p WHERE p.space_id=s.id AND p.purged_at IS NULL) pages_count,(SELECT COUNT(*) FROM wiki_space_members m WHERE m.space_id=s.id) members_count,s.created_at FROM wiki_spaces s JOIN users u ON u.id=s.owner_user_id WHERE s.kind='team'`,
-  },
-  "wiki/pages": {
-    permission: "admin.wiki.content.read",
-    query: `SELECT p.id,p.title name,s.name space_name,COALESCE(u.display_name,u.email_address) owner,CASE WHEN p.trashed_at IS NULL THEN 'active' ELSE 'trashed' END status,p.updated_at,p.created_at FROM wiki_pages p JOIN wiki_spaces s ON s.id=p.space_id JOIN users u ON u.id=p.created_by WHERE s.kind='team' AND p.purged_at IS NULL`,
-  },
-  "wiki/sharing": {
-    permission: "admin.wiki.content.read",
-    query: `SELECT s.id||':'||m.user_id id,s.name,COALESCE(u.display_name,u.email_address) owner,m.role,'space' status,m.created_at FROM wiki_space_members m JOIN wiki_spaces s ON s.id=m.space_id JOIN users u ON u.id=m.user_id WHERE s.kind='team' UNION ALL SELECT p.id||':'||g.user_id,p.title,COALESCE(u.display_name,u.email_address),g.role,'page',g.created_at FROM wiki_page_grants g JOIN wiki_pages p ON p.id=g.page_id JOIN wiki_spaces s ON s.id=p.space_id JOIN users u ON u.id=g.user_id WHERE s.kind='team' AND p.purged_at IS NULL`,
-  },
-  "wiki/activity": {
-    permission: "admin.wiki.audit.read",
-    query: `${configurationAudit("wiki")} UNION ALL SELECT a.id,a.action,COALESCE(u.display_name,u.email_address),'content',a.created_at FROM wiki_activity a JOIN wiki_spaces s ON s.id=a.space_id LEFT JOIN users u ON u.id=a.actor_user_id WHERE s.kind='team'`,
-  },
   "calendar/calendars": {
     permission: "admin.calendar.records.read",
     query: `SELECT cal.id,cal.name,COALESCE(u.display_name,u.email_address) owner,cal.kind,cal.status,cal.time_zone,(SELECT COUNT(*) FROM calendar_events e WHERE e.organizer_calendar_id=cal.id AND e.status!='cancelled') events_count,cal.created_at FROM calendars cal JOIN users u ON u.id=cal.data_owner_user_id WHERE cal.trashed_at IS NULL`,
@@ -166,11 +142,6 @@ const summaries: Record<string, { permission: Permission; query: string }> = {
     permission: "admin.contacts.accounts.read",
     query:
       "SELECT (SELECT COUNT(*) FROM contact_books) accounts,(SELECT COUNT(*) FROM contacts WHERE trashed_at IS NULL) contacts,(SELECT COUNT(*) FROM contacts WHERE trashed_at IS NOT NULL) trashed,(SELECT COUNT(*) FROM contact_folders) folders,(SELECT COUNT(*) FROM contact_field_definitions WHERE archived_at IS NULL) fields",
-  },
-  wiki: {
-    permission: "admin.wiki.content.read",
-    query:
-      "SELECT (SELECT COUNT(*) FROM wiki_spaces WHERE kind='team' AND archived_at IS NULL) spaces,(SELECT COUNT(*) FROM wiki_pages p JOIN wiki_spaces s ON s.id=p.space_id WHERE s.kind='team' AND p.trashed_at IS NULL AND p.purged_at IS NULL) pages,(SELECT COUNT(*) FROM wiki_pages p JOIN wiki_spaces s ON s.id=p.space_id WHERE s.kind='team' AND p.trashed_at IS NOT NULL AND p.purged_at IS NULL) trashed,(SELECT COUNT(*) FROM wiki_space_members m JOIN wiki_spaces s ON s.id=m.space_id WHERE s.kind='team') members",
   },
   calendar: {
     permission: "admin.calendar.records.read",

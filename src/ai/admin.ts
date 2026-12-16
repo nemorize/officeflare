@@ -26,7 +26,7 @@ import {
   text,
 } from "./store";
 import { rulesFor, settings } from "./quota";
-import { closeReconciledRun, reconcileInvocation, usageAdjustment } from "./reconciliation";
+import { reconcileInvocation, usageAdjustment } from "./reconciliation";
 import { userPrincipal } from "./types";
 import { modelRouteWrites, registerAIConfiguration } from "./configuration.ts";
 
@@ -410,10 +410,6 @@ aiAdmin.get("/reconciliation", async (c) => {
       c.env,
       "SELECT id,consumer_key,billing_subject_id,status,created_at FROM ai_invocations WHERE status='unknown' ORDER BY created_at LIMIT 100",
     ),
-    tool_calls: await rows(
-      c.env,
-      "SELECT id,run_id,status,created_at FROM ai_tool_calls WHERE status='unknown' ORDER BY created_at LIMIT 100",
-    ),
     external_operations: await rows(
       c.env,
       "SELECT id,owner_user_id,tool_name,status,created_at FROM mcp_tool_operations WHERE status='unknown' ORDER BY created_at LIMIT 100",
@@ -442,35 +438,6 @@ aiAdmin.post("/invocations/:id/reconcile", async (c) => {
     canonical({ reason, accounting: "conservative_estimate" }),
   ).run();
   return c.json({ status: "reconciled", accounting: "estimated" });
-});
-aiAdmin.post("/tool-calls/:id/reconcile", async (c) => {
-  await permission(c, "quotas", true);
-  const reason = text(fields(object(await c.req.json()), ["reason"]).reason, 1000),
-    id = c.req.param("id");
-  const call = await first<{ run_id: string; reservation_id: string | null; created_at: number }>(
-    c.env,
-    "SELECT run_id,reservation_id,created_at FROM ai_tool_calls WHERE id=? AND status='unknown'",
-    id,
-  );
-  if (!call) fail(409, "AI_CONFLICT");
-  if (call.created_at + 600 > now()) fail(409, "AI_BUSY");
-  await statement(
-    c.env,
-    "INSERT INTO ai_audit_events(event_key,actor_key,action,target_type,target_id,details_json) VALUES(?,?,'tool.reconcile','tool_call',?,?)",
-    newId(),
-    "user:" + c.get("identity").user.id,
-    id,
-    canonical({ reason, resolution: "failed_without_retry" }),
-  ).run();
-  if (call.reservation_id)
-    await (await import("./quota")).settle(c.env, call.reservation_id, { tool_calls: 1 });
-  await statement(
-    c.env,
-    "UPDATE ai_tool_calls SET status='failed',error_code='AI_RESULT_UNKNOWN',finished_at=unixepoch() WHERE id=? AND status='unknown'",
-    id,
-  ).run();
-  await closeReconciledRun(c.env, call.run_id);
-  return c.json({ status: "failed", retried: false });
 });
 aiAdmin.post("/attempts/:id/usage", async (c) => {
   await permission(c, "quotas", true);
@@ -805,7 +772,15 @@ aiAdmin.get("/:resource", async (c) => {
         c.env,
         `SELECT * FROM ${spec.table} ORDER BY ${spec.key ?? "id"} LIMIT 200`,
       )
-    ).map(publicRow),
+    )
+      .filter((row) => spec.table !== "ai_consumers" || consumerDefinition(String(row.key)))
+      .filter(
+        (row) =>
+          spec.table !== "ai_mcp_servers" ||
+          row.transport !== "builtin" ||
+          ["mail", "contacts", "drive", "calendar"].includes(String(row.builtin_key)),
+      )
+      .map(publicRow),
   });
 });
 aiAdmin.post("/:resource", async (c) => {

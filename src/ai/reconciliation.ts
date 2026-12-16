@@ -11,7 +11,6 @@ export async function reconcileInvocation(env: AIEnv, id: string) {
   const invocation = await first<{
     id: string;
     admission_reservation_id: string | null;
-    source_ref_json: string;
   }>(env, "SELECT * FROM ai_invocations WHERE id=? AND status='unknown'", id);
   if (!invocation) fail(409, "AI_CONFLICT");
   const attempts = await rows<{
@@ -68,42 +67,6 @@ export async function reconcileInvocation(env: AIEnv, id: string) {
   await statement(
     env,
     "UPDATE ai_invocations SET status='failed',error_code='AI_RESULT_UNKNOWN',finished_at=unixepoch() WHERE id=? AND status='unknown'",
-    id,
-  ).run();
-  const source = parse<{ type: string; id: string }>(invocation.source_ref_json);
-  if (source.type === "run") await closeReconciledRun(env, source.id);
-}
-export async function closeReconciledRun(env: AIEnv, id: string) {
-  const run = await first<{
-    admission_reservation_id: string | null;
-    slot_reservation_id: string | null;
-  }>(env, "SELECT * FROM ai_runs WHERE id=? AND status='reconciling'", id);
-  if (!run) return;
-  if (
-    (await first(
-      env,
-      "SELECT id FROM ai_tool_calls WHERE run_id=? AND status IN('unknown','executing') LIMIT 1",
-      id,
-    )) ||
-    (await first(
-      env,
-      "SELECT id FROM ai_invocations WHERE json_extract(source_ref_json,'$.type')='run' AND json_extract(source_ref_json,'$.id')=? AND status='unknown' LIMIT 1",
-      id,
-    ))
-  )
-    return;
-  if (run.admission_reservation_id)
-    await settle(env, run.admission_reservation_id, { chat_runs: 1 });
-  if (run.slot_reservation_id && run.slot_reservation_id !== run.admission_reservation_id)
-    await settle(env, run.slot_reservation_id, {});
-  await statement(
-    env,
-    "UPDATE ai_runs SET status='failed',error_code='AI_RESULT_UNKNOWN',finished_at=unixepoch() WHERE id=? AND status='reconciling'",
-    id,
-  ).run();
-  await statement(
-    env,
-    "UPDATE ai_room_messages SET status='interrupted' WHERE run_id=? AND status='streaming'",
     id,
   ).run();
 }

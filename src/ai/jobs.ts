@@ -58,7 +58,6 @@ export async function processAIJob(env: AIEnv, id: string) {
   try {
     if (job.kind === "invocation")
       await (await import("./service")).executeInvocation(env, job.entity_id);
-    else if (job.kind === "run") await (await import("./hub")).advanceRun(env, job.entity_id);
     else if (job.kind === "mcp.operation")
       await (await import("../mcp/operations")).executeOperation(env, job.entity_id);
     else if (job.kind === "account.revoke")
@@ -127,7 +126,7 @@ export async function recoverAI(env: AIEnv) {
   ).run();
   const meters = await rows<{ id: string }>(
     env,
-    "SELECT r.id FROM ai_quota_reservations r WHERE r.operation_kind='tool' AND r.status='held' AND (r.expires_at<=unixepoch() OR EXISTS(SELECT 1 FROM ai_tool_calls t WHERE t.reservation_id=r.id AND t.status IN('succeeded','failed','unknown')) OR EXISTS(SELECT 1 FROM mcp_tool_operations o WHERE o.reservation_id=r.id AND o.status IN('succeeded','failed','unknown'))) LIMIT 50",
+    "SELECT r.id FROM ai_quota_reservations r WHERE r.operation_kind='tool' AND r.status='held' AND (r.expires_at<=unixepoch() OR EXISTS(SELECT 1 FROM mcp_tool_operations o WHERE o.reservation_id=r.id AND o.status IN('succeeded','failed','unknown'))) LIMIT 50",
   );
   for (const meter of meters) await settle(env, meter.id, { tool_calls: 1 });
 }

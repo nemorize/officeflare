@@ -77,7 +77,6 @@ export const returnToWorkspace = (path: unknown) =>
     "/console/notifications",
     "/console/calendar",
     "/console/contacts",
-    "/console/wiki",
     "/calendar",
     "/calendar/shared",
     "/contacts",
@@ -99,16 +98,12 @@ export const returnToWorkspace = (path: unknown) =>
     "/profile/notifications",
     "/profile/preferences",
     "/notifications",
-    "/ai",
-    "/ai/connections",
-    "/ai/usage",
     "/console/ai",
   ].includes(path) ||
-    /^\/console\/(?:general\/(?:workspace|regional|notifications)|calendar\/(?:overview|calendars|sharing|invitations|integrations|activity)|contacts\/(?:overview|accounts|contacts|folders|fields|activity)|wiki\/(?:overview|spaces|pages|sharing|settings|activity))$/.test(
+    /^\/console\/(?:general\/(?:workspace|regional|notifications)|calendar\/(?:overview|calendars|sharing|invitations|integrations|activity)|contacts\/(?:overview|accounts|contacts|folders|fields|activity))$/.test(
       path,
     ) ||
     /^\/console(?:\/(?:users|roles)(?:\/[A-Za-z0-9_-]{1,100})?)?$/.test(path) ||
-    /^\/ai\/rooms\/[A-Za-z0-9_-]{1,100}$/.test(path) ||
     /^\/console\/ai\/(?:providers|models)\/[A-Za-z0-9_-]{1,100}$/.test(path) ||
     /^\/console\/ai\/(?:settings|providers|accounts|gateways|pools|models|deployments|profiles|routes|consumers|mcp-servers|quota-plans|quotas|usage|activity|reconciliation)$/.test(
       path,

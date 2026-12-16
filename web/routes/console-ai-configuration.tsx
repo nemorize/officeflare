@@ -1166,13 +1166,13 @@ function ModelPrices({
   onChange,
 }: {
   source: AIModelProvider;
-  fields: string[];
+  fields: ("input" | "output" | "cache_read" | "cache_write")[];
   onChange: (patch: Partial<AIModelProvider>) => void;
 }) {
   return fields.map((key) => (
     <ConsoleInput
       key={key}
-      label={t(`aiui.price.${key}` as StaticMessageKey)}
+      label={t(`aiui.price.${key}`)}
       type="number"
       min={0}
       step="0.000001"

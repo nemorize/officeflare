@@ -1,5 +1,5 @@
 CREATE TABLE console_settings (
-  service TEXT PRIMARY KEY CHECK (service IN ('general', 'contacts', 'wiki')),
+  service TEXT PRIMARY KEY CHECK (service IN ('general', 'contacts')),
   values_json TEXT NOT NULL CHECK (json_valid(values_json) AND json_type(values_json) = 'object'),
   version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
   updated_at INTEGER,
@@ -16,10 +16,6 @@ VALUES
   (
     'contacts',
     '{"entries_enabled":true,"folders_enabled":true,"fields_enabled":true,"max_contacts":0,"max_folders":0,"max_fields":0}'
-  ),
-  (
-    'wiki',
-    '{"spaces_enabled":true,"pages_enabled":true,"comments_enabled":true,"sharing_enabled":true}'
   );
 CREATE TABLE console_audit (
   id TEXT PRIMARY KEY,
@@ -48,5 +44,5 @@ ADD COLUMN subscriptions_enabled INTEGER NOT NULL DEFAULT 1 CHECK (subscriptions
 INSERT OR IGNORE INTO role_permissions (role_id, permission_key)
 SELECT 'system-administrator', value
 FROM json_each(
-  '["admin.workspace.settings.read","admin.workspace.settings.manage","admin.contacts.settings.read","admin.contacts.settings.manage","admin.contacts.accounts.read","admin.contacts.audit.read","admin.wiki.settings.read","admin.wiki.settings.manage","admin.wiki.content.read","admin.wiki.audit.read","admin.calendar.records.read"]'
+  '["admin.workspace.settings.read","admin.workspace.settings.manage","admin.contacts.settings.read","admin.contacts.settings.manage","admin.contacts.accounts.read","admin.contacts.audit.read","admin.calendar.records.read"]'
 );

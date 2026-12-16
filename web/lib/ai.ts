@@ -3,68 +3,6 @@ import { api, errorMessage } from "./api";
 import { useSession } from "./session";
 import { t } from "../../shared/i18n/index.ts";
 
-export interface AIRoom {
-  id: string;
-  title: string;
-  profile_id: string;
-  profile_key?: string;
-  instructions?: string | null;
-  version: number;
-  created_at: number;
-  updated_at: number;
-}
-export interface AIProfile {
-  id: string;
-  key: string;
-  name: string;
-}
-export interface AIRun {
-  id: string;
-  room_id: string;
-  status: string;
-  error_code: string | null;
-  created_at: number;
-  deadline_at: number;
-}
-export interface AIMessage {
-  id: string;
-  seq: number;
-  role: string;
-  content: string | null;
-  status: string;
-  version: number;
-  tool_calls?: { id: string; name: string; arguments: Record<string, unknown> }[];
-}
-export interface AIApproval {
-  id: string;
-  status: string;
-  tool_name: string;
-  intent_hash: string;
-  arguments: Record<string, unknown>;
-  expires_at: number;
-}
-export interface AIConnection {
-  id: string;
-  server_id: string;
-  name: string;
-  status: string;
-  version: number;
-}
-export interface AITool {
-  name: string;
-  description: string;
-  execution: string;
-}
-export interface AIBinding {
-  connection_id: string;
-  allowed_tools: string[];
-}
-export interface AIServer {
-  id: string;
-  name: string;
-  transport: string;
-  builtin_key: string | null;
-}
 export interface AIQuotaRule {
   metric: string;
   window_kind: string;
@@ -90,11 +28,6 @@ export type AIRecord = Record<string, unknown> & {
 export const aiAdminPermissions = ["settings", "providers", "quotas", "usage", "audit"].map(
   (group) => `admin.ai.${group}.read`,
 );
-export const activeRun = (run: AIRun | null | undefined) =>
-  !!run &&
-  ["queued", "running", "waiting_approval", "reconciling", "cancel_requested"].includes(run.status);
-export const busyRun = (run: AIRun | null | undefined) =>
-  !!run && ["queued", "running", "cancel_requested"].includes(run.status);
 export const aiStatus = (status: string) => {
   const labels: Record<string, string> = {
     queued: t("aiui.queued"),
@@ -117,14 +50,12 @@ export const aiStatus = (status: string) => {
 export const aiMetric = (metric: string) => {
   const labels: Record<string, string> = {
     invocations: t("aiui.requests"),
-    chat_runs: t("aiui.runs"),
     input_tokens: t("aiui.inputTokens"),
     output_tokens: t("aiui.outputTokens"),
     total_tokens: t("aiui.totalTokens"),
     cost_micro_usd: t("aiui.cost"),
     tool_calls: t("aiui.toolCalls"),
     concurrent_invocations: t("aiui.concurrentRequests"),
-    concurrent_runs: t("aiui.concurrentRuns"),
   };
   return labels[metric] ?? metric;
 };

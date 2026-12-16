@@ -6,9 +6,7 @@ import type { WorkspaceNavigationItem } from "./workspace-navigation";
 import {
   calendarUserPermissions,
   contactsUserPermissions,
-  wikiUserPermissions,
   driveUserPermissions,
-  aiUserPermissions,
   isPermission,
   missingPrerequisites,
   permissionCatalog,
@@ -102,14 +100,8 @@ export const consoleSections: (WorkspaceNavigationItem & { permissions: string[]
     permissions: servicePermissions("contacts"),
   },
   {
-    path: "/console/wiki",
-    name: t("wiki.title"),
-    icon: "book",
-    permissions: servicePermissions("wiki"),
-  },
-  {
     path: "/console/ai",
-    name: t("aiui.title"),
+    name: t("ai.admin"),
     icon: "sparkles",
     permissions: ["settings", "providers", "quotas", "usage", "audit"].map(
       (key) => `admin.ai.${key}.read`,
@@ -128,14 +120,7 @@ export const canGrant = (permissions: readonly string[], grants: readonly string
 export const managedPermissions = (permissions: readonly string[]) =>
   permissions.filter(isPermission);
 export const roleTemplates = [
-  { key: "ai-user", label: t("aiui.aiUser"), permissions: [...aiUserPermissions] },
   { key: "mail-user", label: t("libConsole.mailUser"), permissions: ["mail.access"] },
-  {
-    key: "wiki-user",
-    label: t("wiki.userRole"),
-    permissions: [...wikiUserPermissions],
-  },
-  { key: "wiki-reader", label: t("wiki.readerRole"), permissions: ["wiki.access"] },
   {
     key: "contacts-user",
     label: t("contacts.userRole"),

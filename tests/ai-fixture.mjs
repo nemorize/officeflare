@@ -14,12 +14,11 @@ const harness = await build({
 });
 export async function fixture(
   t,
-  { configure = true, assets = false, wiki = false, beforeAIConfigurationMigration } = {},
+  { configure = true, assets = false, beforeAIConfigurationMigration } = {},
 ) {
   const f = await calendarFixture(t, {
     ai: true,
     assets,
-    collaboration: wiki,
     beforeAIConfigurationMigration,
     workerEntry: {
       type: "ESModule",
@@ -28,15 +27,21 @@ export async function fixture(
     },
   });
   for (const user of ["alice", "bob"])
-    for (const role of [
-      "system-ai-user",
-      "system-contacts-user",
-      ...(wiki ? ["system-wiki-user"] : []),
-    ])
+    for (const role of ["system-contacts-user"])
       await f.db
         .prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)")
         .bind(user, role)
         .run();
+  await f.db
+    .prepare(
+      "INSERT INTO ai_subjects(id,key,kind,service_key,plan_id) VALUES('fixture-infer-budget','service:fixture.infer','service','fixture.infer','system-ai-service')",
+    )
+    .run();
+  await f.db
+    .prepare(
+      "INSERT INTO ai_consumers(key,name,principal_kind,billing_policy,budget_subject_id,tools_allowed,enabled) VALUES('fixture.infer','Fixture inference','user','actor','fixture-infer-budget',1,1)",
+    )
+    .run();
   const call = async (
     path,
     { actor = "alice", method = "GET", data, headers = {}, expected = 200, form } = {},
@@ -145,8 +150,10 @@ export async function fixture(
       priority: 0,
       enabled: true,
     });
-    const consumer = (await admin("/consumers")).items.find((entry) => entry.key === "hub.chat");
-    await admin("/consumers/hub.chat/profiles", {
+    const consumer = await f.db
+      .prepare("SELECT version FROM ai_consumers WHERE key='fixture.infer'")
+      .first();
+    await admin("/consumers/fixture.infer/profiles", {
       method: "PUT",
       data: { version: consumer.version, profiles: [{ profile_id: profile.id, is_default: true }] },
     });
@@ -169,7 +176,7 @@ export async function fixture(
   }
   let invocation = 0;
   const request = (options = {}) => ({
-    consumer: "hub.chat",
+    consumer: "fixture.infer",
     principal: principals.alice,
     profileKey: "fixture-chat",
     idempotencyKey: "fixture-invocation-" + ++invocation,

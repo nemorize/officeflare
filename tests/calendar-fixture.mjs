@@ -24,14 +24,13 @@ export async function fixture(
   t,
   {
     assets = false,
-    collaboration = false,
     ai = false,
     workerEntry,
     beforeRolesMigration,
     beforeRegionalPreferencesMigration,
     beforeContactsRolesMigration,
-    beforePersonalWikiMigration,
     beforeAIConfigurationMigration,
+    beforeFeatureRetirementMigration,
   } = {},
 ) {
   const { privateKey } = await generateKeyPair("ES256", { extractable: true });
@@ -43,7 +42,6 @@ export async function fixture(
       "MAIL_BUCKET",
       "DRIVE_BUCKET",
       ...(ai ? ["AI_BUCKET"] : []),
-      ...(collaboration ? ["WIKI_BUCKET"] : []),
       ...(assets ? ["PROFILE_BUCKET"] : []),
     ],
     serviceBindings: {
@@ -78,20 +76,10 @@ export async function fixture(
           ...common,
           name: "officeflare",
           modules: workerEntry ? [workerEntry, ...workerModules] : workerModules,
-          ...(collaboration
-            ? {
-                durableObjects: {
-                  COLLABORATION_ROOM: { className: "CollaborationRoomDO", useSQLite: true },
-                },
-              }
-            : {}),
           ...(assets
             ? {
                 durableObjects: {
                   NOTIFICATION_HUB: { className: "NotificationHubDO", useSQLite: true },
-                  ...(collaboration
-                    ? { COLLABORATION_ROOM: { className: "CollaborationRoomDO", useSQLite: true } }
-                    : {}),
                 },
                 assets: {
                   directory: "dist/client",
@@ -126,10 +114,11 @@ export async function fixture(
       await beforeContactsRolesMigration(db);
     if (file === "0029_account_regional_preferences.sql" && beforeRegionalPreferencesMigration)
       await beforeRegionalPreferencesMigration(db);
-    if (file === "0040_personal_wiki_spaces.sql" && beforePersonalWikiMigration)
-      await beforePersonalWikiMigration(db);
     if (file === "0044_ai_model_providers.sql" && beforeAIConfigurationMigration)
       await beforeAIConfigurationMigration(db);
+    if (file === "0046_retire_wiki_ai_hub.sql" && beforeFeatureRetirementMigration)
+      await beforeFeatureRetirementMigration(db);
+    const cleanupStatements = [];
     let statement = "",
       trigger = false;
     for (const line of (await readFile(`migrations/${file}`, "utf8")).split("\n")) {
@@ -137,12 +126,14 @@ export async function fixture(
       if (line.startsWith("CREATE TRIGGER")) trigger = true;
       statement += line + "\n";
       if (line.trim().endsWith(";") && (!trigger || line.trim() === "END;")) {
-        await db.prepare(statement).run();
+        if (file === "0046_retire_wiki_ai_hub.sql") cleanupStatements.push(db.prepare(statement));
+        else await db.prepare(statement).run();
         statement = "";
         trigger = false;
       }
     }
     assert.equal(statement.trim(), "");
+    if (cleanupStatements.length) await db.batch(cleanupStatements);
   }
   await db
     .prepare(

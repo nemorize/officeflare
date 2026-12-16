@@ -47,7 +47,7 @@ test("AI common execution meters once, preserves idempotency and reports no prov
   assert.equal(repeated.invocation_id, first.invocation_id);
   assert.equal((await f.bucket.list({ prefix: "ai-requests/" })).objects.length, 1);
   assert.equal((await f.db.prepare("SELECT count(*) n FROM ai_usage_events").first()).n, 1);
-  assert.equal((await f.call("/api/ai/usage")).usage.cost_micro_usd, 10);
+  assert.equal((await f.admin("/usage")).usage[0].cost_micro_usd, 10);
   assert.equal(
     (await f.db.prepare("SELECT sum(reserved_amount) n FROM ai_quota_buckets").first()).n,
     0,
@@ -93,7 +93,10 @@ test("a non-chat service uses the same AI execution and accounting without creat
     .first();
   assert.equal(row.billing_subject_id, "fixture-service");
   assert.equal(row.actor_user_id, null);
-  assert.equal((await f.db.prepare("SELECT count(*) n FROM ai_rooms").first()).n, 0);
+  assert.equal(
+    (await f.db.prepare("SELECT count(*) n FROM sqlite_schema WHERE name='ai_rooms'").first()).n,
+    0,
+  );
   await f.testCall(
     "infer",
     f.request({
@@ -330,243 +333,6 @@ test("Cloudflare gateway credentials are separate from provider credentials", as
   assert.match(request.url, /^https:\/\/gateway\.ai\.cloudflare\.com\//);
 });
 
-test("agent steps wait for approval, isolate rooms, resume once and preserve the tool result", async (t) => {
-  const f = await fixture(t);
-  await f.bucket.put("ai-fixture-mode", JSON.stringify({ kind: "tools" }));
-  const room = (
-    await f.call("/api/ai/rooms", {
-      method: "POST",
-      data: { title: "Agent", profile_key: f.profile.key },
-      expected: 201,
-    })
-  ).room;
-  const connection = (
-    await f.call("/api/ai/mcp/connections", {
-      method: "POST",
-      data: { server_id: "system-mcp-contacts", name: "Contacts" },
-      expected: 201,
-    })
-  ).connection;
-  await f.call(`/api/ai/rooms/${room.id}/mcp-bindings`, {
-    method: "PUT",
-    data: {
-      version: room.version,
-      bindings: [{ connection_id: connection.id, allowed_tools: ["contacts.create"] }],
-    },
-  });
-  const run = (
-    await f.call(`/api/ai/rooms/${room.id}/runs`, {
-      method: "POST",
-      data: { message: "Create a contact" },
-      headers: { "Idempotency-Key": "agent-test" },
-      expected: 202,
-    })
-  ).run;
-  const repeated = await f.call(`/api/ai/rooms/${room.id}/runs`, {
-    method: "POST",
-    data: { message: "Create a contact" },
-    headers: { "Idempotency-Key": "agent-test" },
-    expected: 202,
-  });
-  assert.equal(repeated.run.id, run.id);
-  await f.call(`/api/ai/runs/${run.id}`, { actor: "bob", expected: 404 });
-  await f.testCall("advance", { id: run.id });
-  await f.testCall("advance", { id: run.id });
-  assert.equal((await f.call(`/api/ai/runs/${run.id}`)).run.status, "waiting_approval");
-  assert.equal((await f.db.prepare("SELECT count(*) n FROM contacts").first()).n, 0);
-  const approvals = await f.call(`/api/ai/runs/${run.id}/approvals`);
-  assert.equal(approvals.approvals.length, 1);
-  const approval = approvals.approvals[0];
-  assert.equal(
-    (
-      await f.db
-        .prepare(
-          "SELECT sum(reserved_amount) n FROM ai_quota_buckets WHERE metric='concurrent_runs'",
-        )
-        .first()
-    ).n,
-    0,
-  );
-  await f.call(`/api/ai/approvals/${approval.id}/decision`, {
-    method: "POST",
-    data: { decision: "allow", intent_hash: approval.intent_hash },
-  });
-  await f.testCall("advance", { id: run.id });
-  await f.testCall("advance", { id: run.id });
-  const finished = await f.call(`/api/ai/runs/${run.id}`);
-  assert.equal(finished.run.status, "succeeded");
-  const contacts = await f.call("/api/contacts");
-  assert.equal(contacts.contacts.length, 1);
-  assert.equal(contacts.contacts[0].display_name, "Agent contact");
-  await f.testCall("advance", { id: run.id });
-  assert.equal((await f.call("/api/contacts")).contacts.length, 1);
-  const messages = (await f.call(`/api/ai/rooms/${room.id}/messages`)).messages;
-  assert.equal(messages.at(-1).content, "Hello");
-  assert.ok(!JSON.stringify(messages).includes("provider_state"));
-});
-
-test("room MCP bindings cannot borrow another user's connection", async (t) => {
-  const f = await fixture(t),
-    room = (
-      await f.call("/api/ai/rooms", {
-        method: "POST",
-        data: { title: "Alice", profile_key: f.profile.key },
-        expected: 201,
-      })
-    ).room;
-  const connection = (
-    await f.call("/api/ai/mcp/connections", {
-      actor: "bob",
-      method: "POST",
-      data: { server_id: "system-mcp-contacts", name: "Bob" },
-      expected: 201,
-    })
-  ).connection;
-  await f.call(`/api/ai/rooms/${room.id}/mcp-bindings`, {
-    method: "PUT",
-    data: {
-      version: room.version,
-      bindings: [{ connection_id: connection.id, allowed_tools: ["contacts.get"] }],
-    },
-    expected: 403,
-  });
-  assert.equal((await f.db.prepare("SELECT count(*) n FROM ai_room_mcp_bindings").first()).n, 0);
-});
-
-test("remote MCP uses a distinct connection token, protocol negotiation and strict schemas", async (t) => {
-  const f = await fixture(t);
-  const server = await f.create("mcp-servers", {
-    key: "remote",
-    name: "Remote",
-    transport: "streamable_http",
-    endpoint_url: "https://remote-mcp.example/mcp",
-    enabled: true,
-  });
-  const connection = (
-    await f.call("/api/ai/mcp/connections", {
-      method: "POST",
-      data: { server_id: server.id, name: "Remote", secret: { api_key: "fixture-remote-key" } },
-      expected: 201,
-    })
-  ).connection;
-  const tools = await f.testCall("remote", { id: connection.id });
-  assert.equal(tools.tools[0].name, "lookup");
-  assert.equal((await f.bucket.list({ prefix: "ai-requests/" })).objects.length, 3);
-});
-
-test("queued expiry and cancellation release run slots, including a crashed cancelling worker", async (t) => {
-  const f = await fixture(t);
-  const room = (
-    await f.call("/api/ai/rooms", {
-      method: "POST",
-      data: { title: "Recovery", profile_key: f.profile.key },
-      expected: 201,
-    })
-  ).room;
-  const makeRun = async (key) =>
-    (
-      await f.call(`/api/ai/rooms/${room.id}/runs`, {
-        method: "POST",
-        data: { message: key },
-        headers: { "Idempotency-Key": key },
-        expected: 202,
-      })
-    ).run;
-  const cancelled = await makeRun("cancel-queued");
-  await f.call(`/api/ai/runs/${cancelled.id}/cancel`, { method: "POST", data: {} });
-  assert.equal((await f.call(`/api/ai/runs/${cancelled.id}`)).run.status, "cancelled");
-  const expired = await makeRun("expire-queued");
-  await f.db
-    .prepare("UPDATE ai_runs SET deadline_at=unixepoch()-1 WHERE id=?")
-    .bind(expired.id)
-    .run();
-  await f.testCall("recover", {});
-  assert.equal((await f.call(`/api/ai/runs/${expired.id}`)).run.status, "failed");
-  const crashed = await makeRun("cancel-crashed");
-  await f.db
-    .prepare(
-      "UPDATE ai_runs SET status='cancel_requested',execution_token='crashed',lease_expires_at=unixepoch()-1 WHERE id=?",
-    )
-    .bind(crashed.id)
-    .run();
-  await f.testCall("recover", {});
-  assert.equal((await f.call(`/api/ai/runs/${crashed.id}`)).run.status, "cancelled");
-  assert.equal(
-    (
-      await f.db
-        .prepare(
-          "SELECT sum(reserved_amount) n FROM ai_quota_buckets WHERE metric='concurrent_runs'",
-        )
-        .first()
-    ).n,
-    0,
-  );
-  assert.equal((await f.bucket.list({ prefix: "ai-requests/" })).objects.length, 0);
-});
-
-test("a new conversation run after cancelling approval excludes incomplete provider tool exchanges", async (t) => {
-  const f = await fixture(t);
-  await f.bucket.put("ai-fixture-mode", JSON.stringify({ kind: "tools" }));
-  const room = (
-    await f.call("/api/ai/rooms", {
-      method: "POST",
-      data: { title: "Cancel approval", profile_key: f.profile.key },
-      expected: 201,
-    })
-  ).room;
-  const connection = (
-    await f.call("/api/ai/mcp/connections", {
-      method: "POST",
-      data: { server_id: "system-mcp-contacts", name: "Contacts" },
-      expected: 201,
-    })
-  ).connection;
-  await f.call(`/api/ai/rooms/${room.id}/mcp-bindings`, {
-    method: "PUT",
-    data: {
-      version: room.version,
-      bindings: [{ connection_id: connection.id, allowed_tools: ["contacts.create"] }],
-    },
-  });
-  const run = (
-    await f.call(`/api/ai/rooms/${room.id}/runs`, {
-      method: "POST",
-      data: { message: "Create a contact" },
-      headers: { "Idempotency-Key": "before-cancel" },
-      expected: 202,
-    })
-  ).run;
-  await f.testCall("advance", { id: run.id });
-  await f.testCall("advance", { id: run.id });
-  await f.call(`/api/ai/runs/${run.id}/cancel`, { method: "POST", data: {} });
-  await f.bucket.put("ai-fixture-mode", "{}");
-  const next = (
-    await f.call(`/api/ai/rooms/${room.id}/runs`, {
-      method: "POST",
-      data: { message: "Continue without creating contacts" },
-      headers: { "Idempotency-Key": "after-cancel" },
-      expected: 202,
-    })
-  ).run;
-  await f.testCall("advance", { id: next.id });
-  assert.equal((await f.call(`/api/ai/runs/${next.id}`)).run.status, "succeeded");
-  const requests = await Promise.all(
-    (await f.bucket.list({ prefix: "ai-requests/" })).objects.map(async (item) =>
-      JSON.parse(await (await f.bucket.get(item.key)).text()),
-    ),
-  );
-  const continued = requests.find((request) =>
-    request.body.input?.some((message) => message.content === "Continue without creating contacts"),
-  );
-  assert.ok(continued);
-  assert.ok(
-    !continued.body.input.some(
-      (message) => message.type === "function_call" || message.type === "function_call_output",
-    ),
-  );
-  assert.equal((await f.db.prepare("SELECT count(*) n FROM contacts").first()).n, 0);
-});
-
 test("unknown usage reconciles without resend and later receipts append an idempotent correction", async (t) => {
   const f = await fixture(t);
   await f.bucket.put("ai-fixture-mode", JSON.stringify({ kind: "unknown" }));
@@ -599,7 +365,7 @@ test("unknown usage reconciles without resend and later receipts append an idemp
   await f.admin(`/attempts/${attempt.id}/usage`, correction);
   await f.admin(`/attempts/${attempt.id}/usage`, correction);
   assert.equal((await f.db.prepare("SELECT count(*) n FROM ai_usage_events").first()).n, 2);
-  assert.equal((await f.call("/api/ai/usage")).usage.cost_micro_usd, 10);
+  assert.equal((await f.admin("/usage")).usage[0].cost_micro_usd, 10);
   assert.equal(
     (await f.db.prepare("SELECT sum(reserved_amount) n FROM ai_quota_buckets").first()).n,
     0,
@@ -629,17 +395,20 @@ test("registered provider OAuth verifies signed identity and serializes rotating
       },
     },
   });
-  const account = (
-    await f.call("/api/ai/accounts", {
-      method: "POST",
-      data: { provider_id: provider.id, name: "Personal OAuth" },
-      expected: 201,
-    })
-  ).account;
+  const account = await f.create("accounts", {
+    provider_id: provider.id,
+    name: "Provider OAuth",
+    auth_kind: "oauth",
+    owner_user_id: "admin",
+    share_scope: "owner",
+    sharing_authorization: "owner_only",
+    status: "disabled",
+  });
   const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });
   const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: "fixture" }] };
   for (const valid of [false, true]) {
     const start = await f.call(`/api/ai/accounts/${account.id}/oauth/start`, {
+      actor: "admin",
       method: "POST",
       data: {},
     });

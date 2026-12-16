@@ -733,12 +733,6 @@ export function registerAIConfiguration(app: Hono<AppEnv>, deps: Dependencies) {
           ),
           statement(
             c.env,
-            `INSERT INTO ai_consumer_profiles(consumer_key,profile_id,enabled) SELECT 'hub.chat',?,1 WHERE ${won.sql}`,
-            profileId,
-            ...won.args,
-          ),
-          statement(
-            c.env,
             `UPDATE ai_models SET profile_id=? WHERE id=? AND ${won.sql}`,
             profileId,
             id,
@@ -757,19 +751,7 @@ export function registerAIConfiguration(app: Hono<AppEnv>, deps: Dependencies) {
           ),
         );
       }
-      writes.push(
-        statement(
-          c.env,
-          `UPDATE ai_consumer_profiles SET is_default=0 WHERE consumer_key='hub.chat' AND is_default=1 AND profile_id IN(SELECT id FROM ai_profiles WHERE enabled=0) AND ${won.sql}`,
-          ...won.args,
-        ),
-        statement(
-          c.env,
-          `UPDATE ai_consumer_profiles SET is_default=1 WHERE consumer_key='hub.chat' AND profile_id=(SELECT cp.profile_id FROM ai_consumer_profiles cp JOIN ai_profiles p ON p.id=cp.profile_id WHERE cp.consumer_key='hub.chat' AND cp.enabled=1 AND p.enabled=1 ORDER BY p.created_at,p.id LIMIT 1) AND NOT EXISTS(SELECT 1 FROM ai_consumer_profiles WHERE consumer_key='hub.chat' AND is_default=1) AND ${won.sql}`,
-          ...won.args,
-        ),
-        ...modelRouteWrites(c.env, id, won),
-      );
+      writes.push(...modelRouteWrites(c.env, id, won));
       return writes;
     });
     return c.json({ item: await modelConfiguration(c.env, id) }, updating ? 200 : 201);

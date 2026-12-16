@@ -284,9 +284,7 @@ test("login returns to allowed routes and uses a permission-aware home for inval
     "/console/general/notifications",
     "/console/calendar",
     "/console/calendar/sharing",
-    "/console/wiki/spaces",
     "/console/contacts/fields",
-    "/console/wiki",
     "/console/contacts",
   ])
     assert.equal(returnToWorkspace(path), path);
@@ -296,6 +294,11 @@ test("login returns to allowed routes and uses a permission-aware home for inval
     "/console/users/a/extra",
     "//console/users",
     "/console/users?id=1",
+    "/console/wiki",
+    "/console/wiki/spaces",
+    "/ai",
+    "/ai/connections",
+    "/ai/rooms/old-room",
     "/console/wiki/extra",
     "/console/calendar?redirect=evil",
     "/console/contacts/../roles",

@@ -87,14 +87,24 @@ function writeModel(value) {
 async function enable(f) {
   await f.admin("/settings", { method: "PATCH", data: { version: 1, enabled: true } });
 }
+async function modelProfile(f, modelName) {
+  const profile = await f.db
+    .prepare(
+      "SELECT p.id,p.key FROM ai_profiles p JOIN ai_models m ON m.profile_id=p.id WHERE m.name=?",
+    )
+    .bind(modelName)
+    .first();
+  assert.ok(profile, "Model configuration creates its reusable inference profile");
+  await f.db
+    .prepare(
+      "INSERT INTO ai_consumer_profiles(consumer_key,profile_id,enabled) VALUES('fixture.infer',?,1) ON CONFLICT(consumer_key,profile_id) DO UPDATE SET enabled=1",
+    )
+    .bind(profile.id)
+    .run();
+  return profile;
+}
 async function infer(f, modelName, options = {}) {
-  const profile = (await f.call("/api/ai/models")).profiles.find(
-    (profile) => profile.name === modelName,
-  );
-  assert.ok(
-    profile,
-    "Model is immediately available in chat without configuring routes or consumers",
-  );
+  const profile = await modelProfile(f, modelName);
   return f.testCall("infer", f.request({ profileKey: profile.key, ...options }));
 }
 
@@ -127,7 +137,7 @@ test("existing providers, credentials, models and profile route IDs migrate with
           "INSERT INTO ai_profiles(id,key,name,enabled) VALUES('legacy-profile','legacy-profile','Legacy model',1)",
         ),
         db.prepare(
-          "INSERT INTO ai_consumer_profiles(consumer_key,profile_id,enabled,is_default) VALUES('hub.chat','legacy-profile',1,1)",
+          "INSERT INTO ai_consumer_profiles(consumer_key,profile_id,enabled,is_default) VALUES('mcp.tools','legacy-profile',1,1)",
         ),
         db.prepare(
           "INSERT INTO ai_profile_routes(id,profile_id,provider_id,deployment_id,pool_id,priority,enabled) VALUES('legacy-route','legacy-profile','legacy-p','legacy-d','legacy-pool',0,1)",
@@ -239,9 +249,7 @@ test("model limits and reasoning constrain provider selection and the outgoing r
 
   await enable(f);
   assert.equal((await infer(f, model.name)).text, "Hello");
-  const profile = (await f.call("/api/ai/models")).profiles.find(
-    (profile) => profile.name === model.name,
-  );
+  const profile = await modelProfile(f, model.name);
   const rejected = await f.testCall(
     "infer",
     f.request({
@@ -525,7 +533,7 @@ test("insufficient credit rolls safely, while uncertain acceptance never repeats
     .first();
   assert.ok(account.cooldown_until > Date.now() / 1000 + 3500);
   await f.bucket.put("ai-fixture-mode", JSON.stringify({ kind: "unknown" }));
-  const profile = (await f.call("/api/ai/models")).profiles[0];
+  const profile = await modelProfile(f, model.name);
   await f.testCall("infer", f.request({ profileKey: profile.key }), 503);
   assert.equal(
     (

@@ -9,7 +9,6 @@ export interface ConsumerDefinition {
 }
 // This registry is extended by trusted domain modules, never by request JSON.
 const registry = new Map<string, ConsumerDefinition>([
-  ["hub.chat", { principals: ["user"], permission: "ai.runs.create", billing: "actor" }],
   ["mcp.tools", { principals: ["user"], billing: "actor" }],
 ]);
 export function registerAIConsumer(key: string, definition: ConsumerDefinition) {

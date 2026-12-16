@@ -39,8 +39,6 @@ const field = (
 ): AdminField => ({ key, label, kind, ...extras });
 const accounts = "admin.contacts.accounts.read",
   contacts = "admin.contacts.settings.read",
-  wiki = "admin.wiki.settings.read",
-  content = "admin.wiki.content.read",
   calendar = "admin.calendar.settings.read",
   records = "admin.calendar.records.read",
   general = "admin.workspace.settings.read";
@@ -261,64 +259,6 @@ export const serviceTabs: Record<ConsoleService, AdminTab[]> = {
     },
     activity("admin.contacts.audit.read"),
   ],
-  wiki: [
-    overview(content),
-    {
-      page: "spaces",
-      label: "consoleAdmin.spaces",
-      description: "consoleAdmin.wikiPrivacy",
-      permissions: [content],
-      records: {
-        permission: content,
-        columns: [
-          name,
-          owner,
-          column("pages_count", "consoleAdmin.pagesCount"),
-          column("members_count", "consoleAdmin.membersCount"),
-          status,
-        ],
-      },
-    },
-    {
-      page: "pages",
-      label: "consoleAdmin.pages",
-      description: "consoleAdmin.wikiPagesHint",
-      permissions: [content],
-      records: {
-        permission: content,
-        columns: [
-          name,
-          column("space_name", "consoleAdmin.space"),
-          owner,
-          status,
-          column("updated_at", "consoleAdmin.updated", "date"),
-        ],
-      },
-    },
-    {
-      page: "sharing",
-      label: "consoleAdmin.sharing",
-      description: "consoleAdmin.wikiSharingHint",
-      permissions: [wiki, content],
-      fields: [field("sharing_enabled", "consoleAdmin.allowWikiSharing")],
-      records: {
-        permission: content,
-        columns: [name, owner, column("role", "consoleAdmin.access", "status"), status, created],
-      },
-    },
-    {
-      page: "settings",
-      label: "consoleSettings.policies",
-      description: "consoleAdmin.wikiPolicyHint",
-      permissions: [wiki],
-      fields: [
-        field("spaces_enabled", "consoleAdmin.allowSpaces"),
-        field("pages_enabled", "consoleAdmin.allowPages"),
-        field("comments_enabled", "consoleAdmin.allowComments"),
-      ],
-    },
-    activity("admin.wiki.audit.read"),
-  ],
 };
 export const servicePermissions = (service: ConsoleService) => [
   ...new Set(serviceTabs[service].flatMap((tab) => tab.permissions)),
@@ -328,17 +268,13 @@ export const serviceTitle = (service: ConsoleService) =>
     ? t("consoleAdmin.general")
     : service === "calendar"
       ? t("libWorkspaceNavigation.calendar")
-      : service === "contacts"
-        ? t("contacts.title")
-        : t("wiki.title");
+      : t("contacts.title");
 export const settingsReadPermission = (service: ConsoleService) =>
   service === "general"
     ? "admin.workspace.settings.read"
     : service === "calendar"
       ? "admin.calendar.settings.read"
-      : service === "contacts"
-        ? "admin.contacts.settings.read"
-        : "admin.wiki.settings.read";
+      : "admin.contacts.settings.read";
 export const settingsWritePermission = (service: ConsoleService) =>
   settingsReadPermission(service).replace(/\.read$/, ".manage");
 export const metricLabels: Record<string, StaticMessageKey> = {
@@ -347,9 +283,6 @@ export const metricLabels: Record<string, StaticMessageKey> = {
   trashed: "consoleAdmin.trashedCount",
   folders: "consoleAdmin.foldersCount",
   fields: "consoleAdmin.fieldsCount",
-  spaces: "consoleAdmin.spaces",
-  pages: "consoleAdmin.pagesCount",
-  members: "consoleAdmin.membersCount",
   calendars: "consoleAdmin.calendars",
   events: "consoleAdmin.eventsCount",
   subscriptions: "consoleAdmin.subscriptions",

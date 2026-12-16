@@ -4,7 +4,7 @@ import { createLocalJWKSet, jwtVerify } from "jose";
 import { Buffer } from "node:buffer";
 import { boundedBody } from "../mail/remote";
 import { requireAccess } from "../auth/store";
-import { can } from "../authorization/access";
+import { can, requirePermission } from "../authorization/access";
 import { digest, random } from "../auth/crypto";
 import { now, uuid, type AppEnv, type AuthContext } from "../auth/types";
 import type { Handler } from "hono";
@@ -15,14 +15,12 @@ import { seal, unseal } from "./secrets";
 import {
   audit,
   canonical,
-  fields,
   first,
   identity,
   identityGuard,
   integer,
   object,
   parse,
-  rows,
   session,
   statement,
   text,
@@ -46,10 +44,9 @@ interface FlowSecret {
   config_version: number;
 }
 interface Target {
-  kind: "provider_account" | "mcp_connection";
+  kind: "provider_account";
   id: string;
   providerId?: string;
-  serverId?: string;
   version: number;
   configVersion: number;
   config: ObjectValue;
@@ -141,13 +138,11 @@ export async function startOAuth(c: AuthContext, target: Target) {
   const auth = identityGuard(principal);
   await statement(
     c.env,
-    `INSERT INTO ai_oauth_flows(id,target_kind,provider_id,account_id,mcp_server_id,mcp_connection_id,user_id,session_id,state_hash,issuer,redirect_uri,secret_envelope_json,expires_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${auth.sql}`,
+    `INSERT INTO ai_oauth_flows(id,target_kind,provider_id,account_id,user_id,session_id,state_hash,issuer,redirect_uri,secret_envelope_json,expires_at) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE ${auth.sql}`,
     id,
     target.kind,
     target.providerId ?? null,
-    target.kind === "provider_account" ? target.id : null,
-    target.serverId ?? null,
-    target.kind === "mcp_connection" ? target.id : null,
+    target.id,
     c.get("identity").user.id,
     c.get("identity").session.id,
     await digest(state),
@@ -169,7 +164,6 @@ export const oauthCallback =
       target_kind: string;
       provider_id: string;
       account_id: string;
-      mcp_connection_id: string;
       issuer: string;
       redirect_uri: string;
       secret_envelope_json: string;
@@ -178,7 +172,11 @@ export const oauthCallback =
       "SELECT * FROM ai_oauth_flows WHERE state_hash=? AND status='pending' AND expires_at>unixepoch()",
       await digest(state),
     );
-    if (!flow || flow.redirect_uri !== new URL(c.req.url).origin + "/api/ai/oauth/callback")
+    if (
+      !flow ||
+      flow.target_kind !== "provider_account" ||
+      flow.redirect_uri !== new URL(c.req.url).origin + "/api/ai/oauth/callback"
+    )
       fail(400, "AI_INVALID_INPUT");
     const pending = await unseal<FlowSecret>(c.env, "oauth:" + flow.id, flow.secret_envelope_json);
     await identity(c.env, pending.principal);
@@ -208,15 +206,12 @@ export const oauthCallback =
         redirect_uri: flow.redirect_uri,
       });
       if (pending.config.resource) form.set("resource", String(pending.config.resource));
-      const table =
-          flow.target_kind === "provider_account" ? "ai_provider_accounts" : "ai_mcp_connections",
-        targetId =
-          flow.target_kind === "provider_account" ? flow.account_id : flow.mcp_connection_id,
-        purpose = (flow.target_kind === "provider_account" ? "account:" : "mcp:") + targetId;
+      const targetId = flow.account_id,
+        purpose = "account:" + targetId;
       const old = await first<{
         secret_envelope_json: string | null;
         oauth_subject?: string | null;
-      }>(c.env, `SELECT * FROM ${table} WHERE id=?`, targetId);
+      }>(c.env, "SELECT * FROM ai_provider_accounts WHERE id=?", targetId);
       const previous = old?.secret_envelope_json
         ? await unseal<ObjectValue>(c.env, purpose, old.secret_envelope_json)
         : {};
@@ -282,17 +277,15 @@ export const oauthCallback =
       const auth = identityGuard(pending.principal);
       const committed = await statement(
         c.env,
-        `UPDATE ${table} SET secret_envelope_json=?,credential_version=credential_version+1,credential_expires_at=?,status=?,version=version+1,updated_at=unixepoch()${flow.target_kind === "provider_account" ? ",oauth_issuer=?,oauth_subject=?,oauth_client_id=?,metadata_json=json_remove(metadata_json,'$._refresh')" : ",config_json=json_remove(config_json,'$._refresh')"} WHERE id=? AND credential_version=? AND version=? AND status<>? AND ${auth.sql} RETURNING id`,
+        `UPDATE ai_provider_accounts SET secret_envelope_json=?,credential_version=credential_version+1,credential_expires_at=?,status='active',version=version+1,updated_at=unixepoch(),oauth_issuer=?,oauth_subject=?,oauth_client_id=?,metadata_json=json_remove(metadata_json,'$._refresh') WHERE id=? AND credential_version=? AND version=? AND status<>'revoked' AND ${auth.sql} RETURNING id`,
         envelope,
         now() + (tokens.expires_in as number),
-        flow.target_kind === "provider_account" ? "active" : "connected",
-        ...(flow.target_kind === "provider_account"
-          ? [flow.issuer, subject, pending.client_id]
-          : []),
+        flow.issuer,
+        subject,
+        pending.client_id,
         targetId,
         pending.expected_version,
         pending.config_version,
-        flow.target_kind === "provider_account" ? "revoked" : "disabled",
         ...auth.args,
       ).first();
       if (!committed) fail(409, "AI_CONFLICT");
@@ -320,47 +313,8 @@ export const oauthCallback =
   };
 aiOAuthCallback.get("/callback", oauthCallback());
 export const aiAccounts = new Hono<AppEnv>();
-aiAccounts.use("*", requireAccess);
-aiAccounts.get("/providers", async (c) =>
-  c.json({
-    providers: await rows(
-      c.env,
-      "SELECT id,key,name FROM ai_providers WHERE enabled=1 AND archived_at IS NULL AND json_type(config_json,'$.oauth')='object' ORDER BY name",
-    ),
-  }),
-);
-aiAccounts.get("/accounts", async (c) =>
-  c.json({
-    accounts: await rows(
-      c.env,
-      "SELECT a.id,a.provider_id,p.name provider_name,a.name,a.status,a.share_scope,a.auth_kind,a.credential_expires_at,a.version FROM ai_provider_accounts a JOIN ai_providers p ON p.id=a.provider_id WHERE a.owner_user_id=? ORDER BY a.created_at DESC LIMIT 100",
-      c.get("identity").user.id,
-    ),
-  }),
-);
-aiAccounts.post("/accounts", async (c) => {
-  if (!(await can(c, "ai.connections.manage"))) fail(403, "AI_FORBIDDEN");
-  const data = fields(object(await c.req.json()), ["provider_id", "name"]),
-    id = uuid();
-  const provider = await first<{ config_json: string }>(
-    c.env,
-    "SELECT config_json FROM ai_providers WHERE id=? AND enabled=1",
-    text(data.provider_id),
-  );
-  if (!provider || !parse(provider.config_json).oauth) fail(422, "AI_CAPABILITY_UNSUPPORTED");
-  await statement(
-    c.env,
-    "INSERT INTO ai_provider_accounts(id,provider_id,name,auth_kind,owner_user_id,status) VALUES(?,?,?,'oauth',?,'disabled')",
-    id,
-    String(data.provider_id),
-    text(data.name, 100),
-    c.get("identity").user.id,
-  ).run();
-  return c.json({ account: { id, status: "disabled", share_scope: "owner" } }, 201);
-});
+aiAccounts.use("/accounts/*", requireAccess, requirePermission("admin.ai.providers.manage"));
 aiAccounts.post("/accounts/:id/oauth/start", async (c) => {
-  if (!(await can(c, "ai.connections.manage")) && !(await can(c, "admin.ai.providers.manage")))
-    fail(403, "AI_FORBIDDEN");
   return c.json(await startOAuth(c, await providerTarget(c, c.req.param("id"))));
 });
 aiAccounts.delete("/accounts/:id", async (c) => {
@@ -420,29 +374,4 @@ export async function revokeAccount(env: AIEnv, id: string) {
     id,
     account.credential_version,
   ).run();
-}
-export async function startConnectionOAuth(c: AuthContext, id: string) {
-  const value = await first<{
-    server_id: string;
-    credential_version: number;
-    version: number;
-    config_json: string;
-  }>(
-    c.env,
-    "SELECT c.server_id,c.credential_version,c.version,s.config_json FROM ai_mcp_connections c JOIN ai_mcp_servers s ON s.id=c.server_id WHERE c.id=? AND c.owner_user_id=? AND c.status<>'disabled' AND s.enabled=1 AND s.transport='streamable_http'",
-    id,
-    c.get("identity").user.id,
-  );
-  if (!value) fail(404, "AI_NOT_FOUND");
-  const config = object(parse(value.config_json).oauth);
-  return startOAuth(c, {
-    kind: "mcp_connection",
-    id,
-    serverId: value.server_id,
-    version: value.credential_version,
-    configVersion: value.version,
-    config,
-    clientId: text(config.client_id, 500),
-    issuer: text(config.issuer, 2000),
-  });
 }

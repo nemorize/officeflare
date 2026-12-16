@@ -143,7 +143,7 @@ export function AIConsolePage() {
   );
   return (
     <ConsoleSettingsLayout
-      title={t("aiui.title")}
+      title={t("ai.admin")}
       description={t("aiConfig.consoleDescription")}
       pages={groups.map((item) => ({ path: item.id, name: item.label }))}
       selected={group.id}
@@ -816,7 +816,7 @@ function SettingsPage() {
               disabled={!writable || busy || !resource.data.encryption_ready}
               onChange={setEnabled}
             >
-              {t("aiui.enableHub")}
+              {t("aiui.enableAI")}
             </Check>
             <p className="console-subtext">
               {resource.data.encryption_ready
@@ -880,14 +880,12 @@ function SettingsPage() {
 }
 const metrics = [
   "invocations",
-  "chat_runs",
   "input_tokens",
   "output_tokens",
   "total_tokens",
   "cost_micro_usd",
   "tool_calls",
   "concurrent_invocations",
-  "concurrent_runs",
 ];
 function Rules({
   values,
@@ -1301,7 +1299,6 @@ function ReconciliationPage() {
     writable = can("quotas", true, permissions);
   const resource = useAIResource<{
     invocations: (AIRecord & { created_at: number })[];
-    tool_calls: (AIRecord & { run_id: string; created_at: number })[];
     external_operations: (AIRecord & { tool_name: string; created_at: number })[];
   }>(`${endpoint}/reconciliation`);
   const [selected, setSelected] = useState<{ path: string; id: string } | null>(null),
@@ -1310,7 +1307,6 @@ function ReconciliationPage() {
     [error, setError] = useState("");
   const groups = [
     { title: t("aiui.requests"), key: "invocations" as const, path: "invocations" },
-    { title: t("aiui.toolCalls"), key: "tool_calls" as const, path: "tool-calls" },
     { title: t("aiui.externalOperations"), key: "external_operations" as const, path: null },
   ];
   return (

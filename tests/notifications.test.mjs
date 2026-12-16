@@ -537,8 +537,8 @@ test("Notification navigation stays on registered workspace routes", () => {
     assert.equal(returnToWorkspace(path), path);
   assert.equal(notificationTarget("/profile/sessions"), "/profile/sessions");
   for (const path of ["/wiki/team", "/wiki/team/page", "/wiki/team/page?panel=comments"]) {
-    assert.equal(notificationTarget(path), path);
-    assert.equal(pushTarget(path), path);
+    assert.equal(notificationTarget(path), null);
+    assert.equal(pushTarget(path), "/notifications");
   }
   for (const path of [
     "https://attacker.test",

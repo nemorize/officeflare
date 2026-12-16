@@ -94,13 +94,6 @@ test(
     assert.equal(await root.locator('a[href^="/console/roles/"]').count(), 0);
     for (const label of ["계정 및 사용 현황", "연락처", "폴더", "사용자 정의 필드", "감사 로그"])
       await root.getByRole("tab", { name: label, exact: true }).waitFor();
-    await tab.goto(origin + "/console/wiki/settings");
-    await root.getByRole("checkbox", { name: "새 팀 공간 생성 허용", exact: true }).uncheck();
-    await save("/api/console/wiki/settings");
-    assert.equal(await root.locator('a[href^="/console/roles/"]').count(), 0);
-    for (const label of ["개요", "공간", "페이지", "공유", "정책", "감사 로그"])
-      await root.getByRole("tab", { name: label, exact: true }).waitFor();
-
     await tab.goto(origin + "/console/general/workspace");
     await root
       .getByRole("textbox", { name: "워크스페이스 이름", exact: true })
@@ -127,14 +120,13 @@ test(
         "INSERT INTO roles(id,key,label) VALUES('console-reader','console-reader','Console reader')",
       ),
       f.db.prepare(
-        'INSERT INTO role_permissions(role_id,permission_key) SELECT \'console-reader\',value FROM json_each(\'["console.access","admin.calendar.settings.read","admin.calendar.records.read","admin.contacts.settings.read","admin.contacts.accounts.read","admin.wiki.settings.read","admin.wiki.content.read","admin.workspace.settings.read","admin.notifications.settings.read"]\')',
+        'INSERT INTO role_permissions(role_id,permission_key) SELECT \'console-reader\',value FROM json_each(\'["console.access","admin.calendar.settings.read","admin.calendar.records.read","admin.contacts.settings.read","admin.contacts.accounts.read","admin.workspace.settings.read","admin.notifications.settings.read"]\')',
       ),
       f.db.prepare("DELETE FROM user_roles WHERE user_id='admin'"),
       f.db.prepare("INSERT INTO user_roles(user_id,role_id) VALUES('admin','console-reader')"),
     ]);
     for (const [path, label] of [
       ["contacts/contacts", "새 연락처 생성 허용"],
-      ["wiki/settings", "새 팀 공간 생성 허용"],
       ["calendar/integrations", "iCalendar 파일 가져오기 허용"],
     ]) {
       await tab.goto(origin + "/console/" + path);
@@ -151,12 +143,7 @@ test(
         "DELETE FROM role_permissions WHERE role_id='console-reader' AND permission_key<>'console.access'",
       )
       .run();
-    for (const path of [
-      "general/workspace",
-      "calendar/sharing",
-      "wiki/settings",
-      "contacts/fields",
-    ]) {
+    for (const path of ["general/workspace", "calendar/sharing", "contacts/fields"]) {
       await tab.goto(origin + "/console/" + path);
       await tab.getByRole("heading", { name: "접근 제한됨", exact: true }).waitFor();
     }

@@ -1,13 +1,7 @@
 import { t } from "../../shared/i18n/index.ts";
 export const permissionGroups = {
-  get ai() {
-    return t("ai.usage");
-  },
   get aiAdmin() {
     return t("ai.admin");
-  },
-  get wiki() {
-    return t("wiki.usage");
   },
   get services() {
     return t("permissions.serviceAccess");
@@ -113,46 +107,6 @@ export const permissionCatalog = {
     group: "contacts",
     requires: ["console.access"],
   },
-  "admin.wiki.settings.read": {
-    get label() {
-      return t("consoleAdmin.wikiRead");
-    },
-    get description() {
-      return t("consoleAdmin.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["console.access"],
-  },
-  "admin.wiki.settings.manage": {
-    get label() {
-      return t("consoleAdmin.wikiManage");
-    },
-    get description() {
-      return t("consoleAdmin.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["admin.wiki.settings.read"],
-  },
-  "admin.wiki.content.read": {
-    get label() {
-      return t("consoleAdmin.wikiRecords");
-    },
-    get description() {
-      return t("consoleAdmin.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["console.access"],
-  },
-  "admin.wiki.audit.read": {
-    get label() {
-      return t("consoleAdmin.wikiAudit");
-    },
-    get description() {
-      return t("consoleAdmin.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["console.access"],
-  },
   "admin.calendar.records.read": {
     get label() {
       return t("consoleAdmin.calendarRecords");
@@ -162,36 +116,6 @@ export const permissionCatalog = {
     },
     group: "calendar",
     requires: ["console.access"],
-  },
-  "ai.access": {
-    get label() {
-      return t("ai.access");
-    },
-    get description() {
-      return t("ai.permissionDescription");
-    },
-    group: "ai",
-    requires: [],
-  },
-  "ai.runs.create": {
-    get label() {
-      return t("ai.runsCreate");
-    },
-    get description() {
-      return t("ai.permissionDescription");
-    },
-    group: "ai",
-    requires: ["ai.access"],
-  },
-  "ai.connections.manage": {
-    get label() {
-      return t("ai.connectionsManage");
-    },
-    get description() {
-      return t("ai.permissionDescription");
-    },
-    group: "ai",
-    requires: ["ai.access"],
   },
   "admin.ai.settings.read": {
     get label() {
@@ -274,126 +198,6 @@ export const permissionCatalog = {
     requires: ["console.access"],
   },
 
-  "wiki.access": {
-    get label() {
-      return t("wiki.access");
-    },
-    get description() {
-      return t("wiki.permissionDescription");
-    },
-    group: "wiki",
-    requires: [],
-  },
-  "wiki.spaces.create": {
-    get label() {
-      return t("wiki.spacesCreate");
-    },
-    get description() {
-      return t("wiki.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["wiki.access"],
-  },
-  "wiki.pages.create": {
-    get label() {
-      return t("wiki.pagesCreate");
-    },
-    get description() {
-      return t("wiki.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["wiki.access"],
-  },
-  "wiki.pages.update": {
-    get label() {
-      return t("wiki.pagesUpdate");
-    },
-    get description() {
-      return t("wiki.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["wiki.access"],
-  },
-  "wiki.pages.delete": {
-    get label() {
-      return t("wiki.pagesDelete");
-    },
-    get description() {
-      return t("wiki.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["wiki.access"],
-  },
-  "wiki.pages.move": {
-    get label() {
-      return t("wiki.pagesMove");
-    },
-    get description() {
-      return t("wiki.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["wiki.access"],
-  },
-  "wiki.sharing.internal": {
-    get label() {
-      return t("wiki.sharing");
-    },
-    get description() {
-      return t("wiki.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["wiki.access"],
-  },
-  "wiki.comments.create": {
-    get label() {
-      return t("wiki.commentsCreate");
-    },
-    get description() {
-      return t("wiki.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["wiki.access"],
-  },
-  "wiki.history.read": {
-    get label() {
-      return t("wiki.historyRead");
-    },
-    get description() {
-      return t("wiki.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["wiki.access"],
-  },
-  "wiki.history.restore": {
-    get label() {
-      return t("wiki.historyRestore");
-    },
-    get description() {
-      return t("wiki.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["wiki.history.read", "wiki.pages.update"],
-  },
-  "wiki.assets.upload": {
-    get label() {
-      return t("wiki.assetsUpload");
-    },
-    get description() {
-      return t("wiki.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["wiki.access"],
-  },
-  "wiki.pages.export": {
-    get label() {
-      return t("wiki.pagesExport");
-    },
-    get description() {
-      return t("wiki.permissionDescription");
-    },
-    group: "wiki",
-    requires: ["wiki.access"],
-  },
   "admin.notifications.settings.read": {
     get label() {
       return t("push.adminRead");
@@ -1107,21 +911,6 @@ export const permissionCatalog = {
 export type Permission = keyof typeof permissionCatalog;
 export const ADMINISTRATOR_ROLE_ID = "system-administrator";
 export const MAIL_USER_ROLE_ID = "system-mail-user";
-export const wikiUserPermissions = [
-  "wiki.access",
-  "wiki.spaces.create",
-  "wiki.pages.create",
-  "wiki.pages.update",
-  "wiki.pages.delete",
-  "wiki.pages.move",
-  "wiki.sharing.internal",
-  "wiki.comments.create",
-  "wiki.history.read",
-  "wiki.history.restore",
-  "wiki.assets.upload",
-  "wiki.pages.export",
-] as const;
-export const aiUserPermissions = ["ai.access", "ai.runs.create", "ai.connections.manage"] as const;
 export const CONTACTS_USER_ROLE_ID = "system-contacts-user";
 export const contactsUserPermissions = [
   "contacts.access",
@@ -1191,8 +980,6 @@ export function defaultEligible(values: readonly string[]): boolean {
         ...calendarUserPermissions,
         ...driveUserPermissions,
         ...contactsUserPermissions,
-        ...wikiUserPermissions,
-        ...aiUserPermissions,
       ] as readonly string[]
     ).includes(key),
   );

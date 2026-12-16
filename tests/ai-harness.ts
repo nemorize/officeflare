@@ -1,13 +1,7 @@
 import worker from "../dist/index.js";
-export {
-  NotificationHubDO,
-  MailboxDO,
-  MailPartitionDO,
-  CollaborationRoomDO,
-} from "../dist/index.js";
+export { NotificationHubDO, MailboxDO, MailPartitionDO } from "../dist/index.js";
 import { AIService } from "../src/ai/service";
 import { registerAIConsumer } from "../src/ai/consumers";
-import { advanceRun, recoverRuns } from "../src/ai/hub";
 import { recoverInvocations } from "../src/ai/service";
 import { executeOperation } from "../src/mcp/operations";
 import { runBuiltinTool } from "../src/mcp/registry";
@@ -15,7 +9,6 @@ import type { AuthEnv } from "../src/auth/types";
 import type { AIRequest, Fetcher } from "../src/ai/types";
 import { seal, unseal } from "../src/ai/secrets";
 import { reserve, settle } from "../src/ai/quota";
-import { remoteTools, type MCPConnection } from "../src/mcp/client";
 import { first } from "../src/ai/store";
 import { HTTPException } from "hono/http-exception";
 import { Hono } from "hono";
@@ -25,6 +18,7 @@ import type { Account, Provider } from "../src/ai/types";
 import { providerModelCatalog } from "../src/ai/model-catalog.ts";
 import { providerRejection } from "../src/ai/providers";
 
+registerAIConsumer("fixture.infer", { principals: ["user"], billing: "actor" });
 registerAIConsumer("fixture.classify", { principals: ["service"], billing: "service" });
 export default {
   async fetch(request: Request, env: AuthEnv, ctx: ExecutionContext) {
@@ -287,17 +281,12 @@ export default {
             access_token: result.credentials.access_token,
           });
         }
-        if (pathname === "/test-ai/advance") {
-          await advanceRun(env, String(body.id), { fetcher });
-          return Response.json({ done: true });
-        }
         if (pathname === "/test-ai/operation") {
           await executeOperation(env, String(body.id));
           return Response.json({ done: true });
         }
         if (pathname === "/test-ai/recover") {
           await recoverInvocations(env);
-          await recoverRuns(env);
           return Response.json({ done: true });
         }
         if (pathname === "/test-ai/reserve")
@@ -306,18 +295,6 @@ export default {
           await settle(env, String(body.id), body.amounts as never);
           return Response.json({ done: true });
         }
-        if (pathname === "/test-ai/remote")
-          return Response.json({
-            tools: await remoteTools(
-              env,
-              (await first<MCPConnection>(
-                env,
-                "SELECT * FROM ai_mcp_connections WHERE id=?",
-                String(body.id),
-              ))!,
-              fetcher,
-            ),
-          });
         if (pathname === "/test-ai/seal")
           return Response.json({ envelope: await seal(env, String(body.purpose), body.value) });
         if (pathname === "/test-ai/unseal")

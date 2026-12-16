@@ -162,15 +162,13 @@ export interface Invocation {
   lease_expires_at: number | null;
 }
 export type Metric =
-  | "chat_runs"
   | "invocations"
   | "input_tokens"
   | "output_tokens"
   | "total_tokens"
   | "cost_micro_usd"
   | "tool_calls"
-  | "concurrent_invocations"
-  | "concurrent_runs";
+  | "concurrent_invocations";
 export type Amounts = Partial<Record<Metric, number>>;
 export interface QuotaContext {
   subjectIds: string[];

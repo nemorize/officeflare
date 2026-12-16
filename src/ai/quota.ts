@@ -95,7 +95,7 @@ async function itemsFor(env: AIEnv, context: QuotaContext, amounts: Amounts) {
 }
 export interface ReserveInput {
   operationKey: string;
-  kind: "run" | "invocation" | "attempt" | "tool";
+  kind: "invocation" | "attempt" | "tool";
   operationId: string;
   invocationId?: string;
   context: QuotaContext;

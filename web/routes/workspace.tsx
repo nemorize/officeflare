@@ -16,10 +16,6 @@ import { DriveResourceProvider } from "../components/drive-resource-context";
 import { DriveProvider } from "../components/drive-context";
 import { DriveSettingsButton, DriveSidebar, DriveTopbar } from "../components/drive-chrome";
 import { CalendarProvider, useCalendar } from "../components/calendar-context";
-import { WikiProvider, useWiki } from "../components/wiki-context";
-import { WikiSidebar, WikiTopbar } from "../components/wiki-chrome";
-import { AIProvider, AISidebar, useAI } from "../components/ai-context";
-import { AITopbar } from "../components/ai-chrome";
 import { ContactsProvider } from "../components/contacts-context";
 import {
   ContactsSidebar,
@@ -107,25 +103,19 @@ function WorkspaceChrome() {
   }, [workspace.reload]);
   const notify = useNotifications(),
     mail = useMail(),
-    calendar = useCalendar(),
-    wiki = useWiki(),
-    ai = useAI();
-  const { pathname: locationPath, search } = useLocation();
+    calendar = useCalendar();
+  const { pathname: locationPath } = useLocation();
   const pathname = locationPath.replace(/\/+$/, "") || "/";
   const auth = useSession();
   const [busy, setBusy] = useState(false),
     [mobileMenu, setMobileMenu] = useState(false),
-    [wikiSidebarCollapsed, setWikiSidebarCollapsed] = useState(false),
     [driveSidebarCollapsed, setDriveSidebarCollapsed] = useState(false),
-    [aiSidebarCollapsed, setAISidebarCollapsed] = useState(false),
     [contactsSidebarCollapsed, setContactsSidebarCollapsed] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const isAccount = pathname === "/profile" || pathname.startsWith("/profile/");
   const isConsole = pathname === "/console" || pathname.startsWith("/console/");
   const isMail = pathname === "/mail" || pathname.startsWith("/mail/");
   const isDrive = pathname === "/drive" || pathname.startsWith("/drive/");
-  const isWiki = pathname === "/wiki" || pathname.startsWith("/wiki/");
-  const isAI = pathname === "/ai" || pathname.startsWith("/ai/");
   const isContacts = pathname === "/contacts" || pathname.startsWith("/contacts/");
   const isCalendar =
     (pathname === "/calendar" || pathname.startsWith("/calendar/")) &&
@@ -155,36 +145,24 @@ function WorkspaceChrome() {
     sidebarMenu.find(
       (item) => item.path === pathname || (isConsole && pathname.startsWith(`${item.path}/`)),
     ) ?? (isDrive ? driveSettingsPages.find((page) => page.path === pathname) : undefined);
-  const wikiView = new URLSearchParams(search).get("view");
-  const wikiTitle = wiki.pageId
-    ? wiki.pages.find((page) => page.id === wiki.pageId)?.title || t("wiki.untitled")
-    : wikiView === "members" || wikiView === "favorites" || wikiView === "trash"
-      ? t(`wiki.${wikiView}`)
-      : wiki.space?.name || t("wiki.overview");
-  const title = isAI
-    ? (ai.rooms.find((room) => pathname === `/ai/rooms/${room.id}`)?.title ??
-      current?.name ??
-      t("aiui.title"))
-    : isWiki
-      ? wikiTitle
-      : pathname.startsWith("/calendar/invitations/")
-        ? t("routesWorkspace.calendarInvitation")
-        : isContacts
-          ? pathname === "/contacts/fields"
-            ? t("contacts.customFields")
-            : t("contacts.title")
-          : isCalendar
-            ? pathname.startsWith("/calendar/settings")
-              ? t("routesWorkspace.calendarSettings")
-              : t("routesWorkspace.calendar")
-            : (current?.name ??
-              (isDrive
+  const title = pathname.startsWith("/calendar/invitations/")
+    ? t("routesWorkspace.calendarInvitation")
+    : isContacts
+      ? pathname === "/contacts/fields"
+        ? t("contacts.customFields")
+        : t("contacts.title")
+      : isCalendar
+        ? pathname.startsWith("/calendar/settings")
+          ? t("routesWorkspace.calendarSettings")
+          : t("routesWorkspace.calendar")
+        : (current?.name ??
+          (isDrive
+            ? t("routesWorkspace.folder")
+            : isMail
+              ? pathname.includes("/folders/")
                 ? t("routesWorkspace.folder")
-                : isMail
-                  ? pathname.includes("/folders/")
-                    ? t("routesWorkspace.folder")
-                    : t("routesWorkspace.mail")
-                  : t("routesWorkspace.pageNotFound")));
+                : t("routesWorkspace.mail")
+              : t("routesWorkspace.pageNotFound")));
   useEffect(() => {
     document.title = workspace.data?.workspace_name
       ? `${title} · ${workspace.data.workspace_name}`
@@ -211,7 +189,7 @@ function WorkspaceChrome() {
   return (
     <div
       data-ui-theme="neutral"
-      className={`workspace-shell${isAI ? " workspace-ai" : ""}${isAI && aiSidebarCollapsed ? " ai-sidebar-collapsed" : ""}${isWiki ? " workspace-wiki" : ""}${isWiki && wikiSidebarCollapsed ? " wiki-sidebar-collapsed" : ""}${isContacts ? " workspace-contacts" : ""}${isContacts && contactsSidebarCollapsed ? " contacts-sidebar-collapsed" : ""}${isDrive ? " workspace-drive" : ""}${isDrive && driveSidebarCollapsed ? " drive-sidebar-collapsed" : ""}${isMail ? " workspace-mail" : ""}${isMail && mail.preferences.sidebar_collapsed ? " mail-sidebar-collapsed" : ""}${isCalendar ? " workspace-calendar" : ""}${isCalendar && calendar.sidebarCollapsed ? " calendar-sidebar-collapsed" : ""}`}
+      className={`workspace-shell${isContacts ? " workspace-contacts" : ""}${isContacts && contactsSidebarCollapsed ? " contacts-sidebar-collapsed" : ""}${isDrive ? " workspace-drive" : ""}${isDrive && driveSidebarCollapsed ? " drive-sidebar-collapsed" : ""}${isMail ? " workspace-mail" : ""}${isMail && mail.preferences.sidebar_collapsed ? " mail-sidebar-collapsed" : ""}${isCalendar ? " workspace-calendar" : ""}${isCalendar && calendar.sidebarCollapsed ? " calendar-sidebar-collapsed" : ""}`}
     >
       <a href="#workspace-main" className="workspace-skip-link">
         {t("routesWorkspace.skipToContent")}
@@ -282,10 +260,6 @@ function WorkspaceChrome() {
           </div>
           {access.status === "loading" ? (
             <LoadingSkeleton label={t("routesWorkspace.loadingNavigation")} />
-          ) : isAI && activeApp ? (
-            <AISidebar />
-          ) : isWiki && activeApp ? (
-            <WikiSidebar />
           ) : isContacts && activeApp ? (
             <ContactsSidebar />
           ) : isCalendar && activeApp ? (
@@ -316,34 +290,7 @@ function WorkspaceChrome() {
           )}
         </aside>
         <div ref={content} className="workspace-content">
-          {isAI ? (
-            <AITopbar
-              sidebarCollapsed={aiSidebarCollapsed}
-              onToggleSidebar={() => setAISidebarCollapsed((value) => !value)}
-              mobileAccount={
-                <div className="notification-mobile-actions">
-                  <NotificationBell />
-                  <ProfileMenu busy={busy} signOut={() => void signOut()} />
-                </div>
-              }
-            />
-          ) : isWiki ? (
-            <WikiTopbar
-              sidebarCollapsed={wikiSidebarCollapsed}
-              onToggleSidebar={() => setWikiSidebarCollapsed((value) => !value)}
-              mobileAccount={
-                <div className="notification-mobile-actions">
-                  <NotificationBell />
-                  <ProfileMenu
-                    busy={busy}
-                    signOut={() => {
-                      void signOut();
-                    }}
-                  />
-                </div>
-              }
-            />
-          ) : isContacts ? (
+          {isContacts ? (
             <ContactsTopbar
               sidebarCollapsed={contactsSidebarCollapsed}
               onToggleSidebar={() => setContactsSidebarCollapsed((value) => !value)}
@@ -416,7 +363,7 @@ function WorkspaceChrome() {
               </div>
             </header>
           )}
-          {!isAI && !isWiki && !isCalendar && !isDrive && !isMail && !isContacts && (
+          {!isCalendar && !isDrive && !isMail && !isContacts && (
             <WorkspaceNavigationDrawer
               open={mobileMenu}
               onOpenChange={setMobileMenu}
@@ -524,11 +471,7 @@ function WorkspaceStartup() {
                 <DriveProvider key={sessionId}>
                   <CalendarProvider key={sessionId}>
                     <ContactsProvider key={sessionId}>
-                      <WikiProvider>
-                        <AIProvider>
-                          <WorkspaceChrome />
-                        </AIProvider>
-                      </WikiProvider>
+                      <WorkspaceChrome />
                     </ContactsProvider>
                   </CalendarProvider>
                 </DriveProvider>

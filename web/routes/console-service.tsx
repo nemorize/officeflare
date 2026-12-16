@@ -55,9 +55,7 @@ export function ServiceConsolePage({ service }: { service: ConsoleService }) {
           ? t("consoleAdmin.generalHint")
           : service === "calendar"
             ? t("consoleAdmin.calendarHint")
-            : service === "contacts"
-              ? t("consoleAdmin.contactsPrivacy")
-              : t("consoleAdmin.wikiPrivacy")
+            : t("consoleAdmin.contactsPrivacy")
       }
       pages={tabs.map((tab) => ({ path: tab.page, name: t(tab.label) }))}
       selected={page}

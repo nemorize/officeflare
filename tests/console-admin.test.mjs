@@ -6,8 +6,8 @@ test(
   "service administration persists policies, enforces limits, protects private data, and inherits general defaults",
   { timeout: 90000 },
   async (t) => {
-    const f = await fixture(t, { collaboration: true });
-    for (const role of ["system-contacts-user", "system-wiki-user"])
+    const f = await fixture(t);
+    for (const role of ["system-contacts-user"])
       await f.db
         .prepare("INSERT INTO user_roles(user_id,role_id) VALUES('alice',?)")
         .bind(role)
@@ -44,11 +44,6 @@ test(
       "contacts/folders",
       "contacts/fields",
       "contacts/activity",
-      "wiki/overview",
-      "wiki/spaces",
-      "wiki/pages",
-      "wiki/sharing",
-      "wiki/activity",
       "calendar/overview",
       "calendar/calendars",
       "calendar/sharing",
@@ -164,64 +159,6 @@ test(
         (item) => item.name === "contacts.create",
       ),
     );
-
-    const space = (
-      await call("/wiki/spaces", {
-        actor: "alice",
-        method: "POST",
-        expected: 201,
-        data: { name: "Team Knowledge" },
-      })
-    ).space;
-    await call(`/wiki/spaces/${space.id}/pages`, {
-      actor: "alice",
-      method: "POST",
-      expected: 201,
-      data: {},
-    });
-    const personal = await f.db
-      .prepare("SELECT id FROM wiki_spaces WHERE owner_user_id='alice' AND kind='personal'")
-      .first();
-    await call(`/wiki/spaces/${personal.id}/pages`, {
-      actor: "alice",
-      method: "POST",
-      expected: 201,
-      data: {},
-    });
-    assert.equal((await call("/console/wiki/spaces")).items.length, 1);
-    assert.equal((await call("/console/wiki/pages")).items.length, 1);
-    await save("wiki", {
-      spaces_enabled: false,
-      pages_enabled: false,
-      comments_enabled: false,
-      sharing_enabled: false,
-    });
-    await call("/wiki/spaces", {
-      actor: "alice",
-      method: "POST",
-      data: { name: "Blocked" },
-      expected: 403,
-    });
-    await call(`/wiki/spaces/${space.id}/pages`, {
-      actor: "alice",
-      method: "POST",
-      data: {},
-      expected: 403,
-    });
-    const page = (await call("/console/wiki/pages")).items[0];
-    await call(`/wiki/pages/${page.id}/comments`, {
-      actor: "alice",
-      method: "POST",
-      data: { body: "Blocked" },
-      expected: 403,
-    });
-    const members = await call(`/wiki/spaces/${space.id}/members`, { actor: "alice" });
-    await call(`/wiki/spaces/${space.id}/members`, {
-      actor: "alice",
-      method: "PUT",
-      data: { email: "bob@office.test", role: "viewer", version: members.version },
-      expected: 403,
-    });
 
     const config = (await f.call("/admin/settings", { actor: "admin" })).settings;
     await f.call("/admin/settings", {

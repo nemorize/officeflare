@@ -23,7 +23,7 @@ export async function serviceSettings(
     updated_at: row.updated_at,
   };
 }
-export function settingEnabled(service: "contacts" | "wiki", key: string) {
+export function settingEnabled(service: "contacts", key: string) {
   // All identifiers are selected by application code, never by request input.
   return {
     sql: "EXISTS(SELECT 1 FROM console_settings WHERE service=? AND json_extract(values_json,?)=1)",

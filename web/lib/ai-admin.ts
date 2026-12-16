@@ -124,7 +124,7 @@ export const aiAdminSpecs: AIAdminSpec[] = [
       field("endpoint_url", "aiui.endpointURL", { kind: "url" }),
       field("builtin_key", "aiui.builtinKey", {
         kind: "select",
-        options: ["", "mail", "contacts", "drive", "calendar", "wiki"],
+        options: ["", "mail", "contacts", "drive", "calendar"],
         initial: "",
       }),
       enabled,

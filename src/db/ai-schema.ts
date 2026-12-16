@@ -203,36 +203,6 @@ export const aiJobs = sqliteTable("ai_jobs", {
     .default(sql`unixepoch()`),
 });
 
-export const aiMcpConnections = sqliteTable("ai_mcp_connections", {
-  id: text().primaryKey().notNull(),
-  server_id: text().notNull(),
-  owner_user_id: text().notNull(),
-  name: text().notNull(),
-  config_json: text()
-    .notNull()
-    .default(sql`'{}'`),
-  secret_envelope_json: text(),
-  granted_scopes_json: text()
-    .notNull()
-    .default(sql`'[]'`),
-  credential_version: integer()
-    .notNull()
-    .default(sql`1`),
-  credential_expires_at: integer(),
-  status: text()
-    .notNull()
-    .default(sql`'disabled'`),
-  version: integer()
-    .notNull()
-    .default(sql`1`),
-  created_at: integer()
-    .notNull()
-    .default(sql`unixepoch()`),
-  updated_at: integer()
-    .notNull()
-    .default(sql`unixepoch()`),
-});
-
 export const aiMcpServers = sqliteTable("ai_mcp_servers", {
   id: text().primaryKey().notNull(),
   key: text().notNull(),
@@ -359,8 +329,6 @@ export const aiOauthFlows = sqliteTable("ai_oauth_flows", {
   target_kind: text().notNull(),
   provider_id: text(),
   account_id: text(),
-  mcp_server_id: text(),
-  mcp_connection_id: text(),
   user_id: text().notNull(),
   session_id: text().notNull(),
   state_hash: text().notNull(),
@@ -653,132 +621,6 @@ export const aiQuotaRules = sqliteTable("ai_quota_rules", {
   limit_value: integer(),
 });
 
-export const aiRoomMcpBindings = sqliteTable(
-  "ai_room_mcp_bindings",
-  {
-    room_id: text().notNull(),
-    connection_id: text().notNull(),
-    owner_user_id: text().notNull(),
-    allowed_tools_json: text()
-      .notNull()
-      .default(sql`'[]'`),
-    enabled: integer()
-      .notNull()
-      .default(sql`1`),
-    version: integer()
-      .notNull()
-      .default(sql`1`),
-  },
-  (table) => [primaryKey({ columns: [table.room_id, table.connection_id] })],
-);
-
-export const aiRoomMessages = sqliteTable("ai_room_messages", {
-  id: text().primaryKey().notNull(),
-  room_id: text().notNull(),
-  seq: integer().notNull(),
-  role: text().notNull(),
-  author_user_id: text(),
-  client_message_id: text(),
-  run_id: text(),
-  payload_id: text(),
-  status: text().notNull(),
-  version: integer()
-    .notNull()
-    .default(sql`1`),
-  created_at: integer()
-    .notNull()
-    .default(sql`unixepoch()`),
-  updated_at: integer()
-    .notNull()
-    .default(sql`unixepoch()`),
-});
-
-export const aiRooms = sqliteTable("ai_rooms", {
-  id: text().primaryKey().notNull(),
-  owner_user_id: text().notNull(),
-  title: text().notNull(),
-  profile_id: text().notNull(),
-  instructions_payload_id: text(),
-  next_message_seq: integer()
-    .notNull()
-    .default(sql`1`),
-  version: integer()
-    .notNull()
-    .default(sql`1`),
-  created_at: integer()
-    .notNull()
-    .default(sql`unixepoch()`),
-  updated_at: integer()
-    .notNull()
-    .default(sql`unixepoch()`),
-  deleted_at: integer(),
-});
-
-export const aiRunEvents = sqliteTable(
-  "ai_run_events",
-  {
-    run_id: text().notNull(),
-    seq: integer().notNull(),
-    kind: text().notNull(),
-    payload_json: text()
-      .notNull()
-      .default(sql`'{}'`),
-    created_at: integer()
-      .notNull()
-      .default(sql`unixepoch()`),
-  },
-  (table) => [primaryKey({ columns: [table.run_id, table.seq] })],
-);
-
-export const aiRunSteps = sqliteTable("ai_run_steps", {
-  id: text().primaryKey().notNull(),
-  run_id: text().notNull(),
-  ordinal: integer().notNull(),
-  kind: text().notNull(),
-  invocation_id: text(),
-  status: text().notNull(),
-  execution_token: text(),
-  created_at: integer()
-    .notNull()
-    .default(sql`unixepoch()`),
-  finished_at: integer(),
-});
-
-export const aiRuns = sqliteTable("ai_runs", {
-  id: text().primaryKey().notNull(),
-  room_id: text().notNull(),
-  actor_user_id: text().notNull(),
-  session_id: text().notNull(),
-  actor_auth_version: integer().notNull(),
-  trigger_message_id: text().notNull(),
-  profile_id: text().notNull(),
-  idempotency_key: text().notNull(),
-  request_hash: text().notNull(),
-  status: text()
-    .notNull()
-    .default(sql`'queued'`),
-  config_snapshot_json: text().notNull(),
-  checkpoint_json: text()
-    .notNull()
-    .default(sql`'{}'`),
-  execution_token: text(),
-  next_event_seq: integer()
-    .notNull()
-    .default(sql`1`),
-  deadline_at: integer().notNull(),
-  error_code: text(),
-  created_at: integer()
-    .notNull()
-    .default(sql`unixepoch()`),
-  updated_at: integer()
-    .notNull()
-    .default(sql`unixepoch()`),
-  finished_at: integer(),
-  admission_reservation_id: text(),
-  slot_reservation_id: text(),
-  lease_expires_at: integer(),
-});
-
 export const aiSettings = sqliteTable("ai_settings", {
   id: integer().primaryKey(),
   enabled: integer()
@@ -823,49 +665,6 @@ export const aiSubjects = sqliteTable("ai_subjects", {
   updated_at: integer()
     .notNull()
     .default(sql`unixepoch()`),
-});
-
-export const aiToolApprovals = sqliteTable("ai_tool_approvals", {
-  id: text().primaryKey().notNull(),
-  tool_call_id: text().notNull(),
-  required_user_id: text().notNull(),
-  intent_hash: text().notNull(),
-  status: text()
-    .notNull()
-    .default(sql`'pending'`),
-  expires_at: integer().notNull(),
-  decision_user_id: text(),
-  decision_session_id: text(),
-  decided_at: integer(),
-  consumed_at: integer(),
-  created_at: integer()
-    .notNull()
-    .default(sql`unixepoch()`),
-});
-
-export const aiToolCalls = sqliteTable("ai_tool_calls", {
-  id: text().primaryKey().notNull(),
-  run_id: text().notNull(),
-  step_id: text().notNull(),
-  room_id: text().notNull(),
-  actor_user_id: text().notNull(),
-  server_id: text().notNull(),
-  connection_id: text().notNull(),
-  tool_id: text().notNull(),
-  provider_call_id: text().notNull(),
-  operation_key: text().notNull(),
-  args_payload_id: text().notNull(),
-  args_hash: text().notNull(),
-  intent_snapshot_json: text().notNull(),
-  result_payload_id: text(),
-  status: text().notNull(),
-  execution_token: text(),
-  error_code: text(),
-  created_at: integer()
-    .notNull()
-    .default(sql`unixepoch()`),
-  finished_at: integer(),
-  reservation_id: text(),
 });
 
 export const aiUsageEvents = sqliteTable("ai_usage_events", {

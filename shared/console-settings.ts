@@ -14,12 +14,6 @@ export const serviceDefaults = {
     max_folders: 0,
     max_fields: 0,
   },
-  wiki: {
-    spaces_enabled: true,
-    pages_enabled: true,
-    comments_enabled: true,
-    sharing_enabled: true,
-  },
 } as const;
 export type SettingsService = keyof typeof serviceDefaults;
 export type ConsoleService = SettingsService | "calendar";
